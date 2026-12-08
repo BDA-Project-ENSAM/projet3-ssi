@@ -1,0 +1,151 @@
+
+=== Partie E (Q3) — 2026-12-08 15:23:05 ===
+PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) | machine DESKTOP-5PMEHAV (Windows) | Python 3.13.2
+Table : 1000 médecins, 50 services | index sur service : oui
+Plan de la lecture :
+  Aggregate  (cost=20.51..20.52 rows=1 width=8)
+    ->  Bitmap Heap Scan on gardes2  (cost=4.43..20.48 rows=13 width=0)
+          Recheck Cond: (service = 7)
+          Filter: de_garde
+          ->  Bitmap Index Scan on gardes2_service_idx  (cost=0.00..4.43 rows=20 width=0)
+                Index Cond: (service = 7)
+Paramètres : 8 clients, 10 s, 3 répétition(s), 10 essais max, stratégies ['aucune', 'immediate', 'aleatoire'], calculs [0, 5, 20] ms, graine 2026
+27 exécutions, durée estimée ≈ 6 min
+Ordre : immediate_5ms_r1, aucune_20ms_r3, aucune_20ms_r1, aucune_0ms_r3, aleatoire_5ms_r3, aucune_5ms_r3, aleatoire_0ms_r1, aleatoire_5ms_r2, aleatoire_20ms_r2, aucune_5ms_r2, immediate_0ms_r3, aucune_0ms_r2, immediate_0ms_r1, aucune_0ms_r1, aleatoire_5ms_r1, immediate_5ms_r3, immediate_20ms_r1, immediate_5ms_r2, immediate_20ms_r3, aleatoire_0ms_r2, aucune_20ms_r2, aleatoire_20ms_r3, aleatoire_0ms_r3, aleatoire_20ms_r1, immediate_20ms_r2, immediate_0ms_r2, aucune_5ms_r1
+[1/27] immediate_5ms rép. 1 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=3044  validées=3019  débit=302 tx/s
+    tentatives=6047  abandons=3028 (50.1 % des tentatives)
+    échecs définitifs=25  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_5ms_r1.csv
+[2/27] aucune_20ms rép. 3 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=2737  validées=1540  débit=154 tx/s
+    tentatives=2737  abandons=1197 (43.7 % des tentatives)
+    échecs définitifs=1197  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_20ms_r3.csv
+[3/27] aucune_20ms rép. 1 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=2754  validées=1775  débit=178 tx/s
+    tentatives=2754  abandons=979 (35.5 % des tentatives)
+    échecs définitifs=979  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_20ms_r1.csv
+[4/27] aucune_0ms rép. 3 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=10293  validées=8114  débit=811 tx/s
+    tentatives=10293  abandons=2179 (21.2 % des tentatives)
+    échecs définitifs=2179  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_0ms_r3.csv
+[5/27] aleatoire_5ms rép. 3 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=3414  validées=3409  débit=341 tx/s
+    tentatives=5433  abandons=2024 (37.3 % des tentatives)
+    échecs définitifs=5  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_5ms_r3.csv
+[6/27] aucune_5ms rép. 3 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=6100  validées=4072  débit=407 tx/s
+    tentatives=6100  abandons=2028 (33.2 % des tentatives)
+    échecs définitifs=2028  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_5ms_r3.csv
+[7/27] aleatoire_0ms rép. 1 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=6316  validées=6316  débit=632 tx/s
+    tentatives=7779  abandons=1463 (18.8 % des tentatives)
+    échecs définitifs=0  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_0ms_r1.csv
+[8/27] aleatoire_5ms rép. 2 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=3456  validées=3456  débit=346 tx/s
+    tentatives=5002  abandons=1546 (30.9 % des tentatives)
+    échecs définitifs=0  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_5ms_r2.csv
+[9/27] aleatoire_20ms rép. 2 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=1683  validées=1680  débit=168 tx/s
+    tentatives=2612  abandons=932 (35.7 % des tentatives)
+    échecs définitifs=3  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_20ms_r2.csv
+[10/27] aucune_5ms rép. 2 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=5421  validées=4054  débit=405 tx/s
+    tentatives=5421  abandons=1367 (25.2 % des tentatives)
+    échecs définitifs=1367  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_5ms_r2.csv
+[11/27] immediate_0ms rép. 3 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=6464  validées=6464  débit=646 tx/s
+    tentatives=8494  abandons=2030 (23.9 % des tentatives)
+    échecs définitifs=0  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_0ms_r3.csv
+[12/27] aucune_0ms rép. 2 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=8406  validées=6453  débit=645 tx/s
+    tentatives=8406  abandons=1953 (23.2 % des tentatives)
+    échecs définitifs=1953  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_0ms_r2.csv
+[13/27] immediate_0ms rép. 1 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=6416  validées=6416  débit=642 tx/s
+    tentatives=8425  abandons=2009 (23.8 % des tentatives)
+    échecs définitifs=0  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_0ms_r1.csv
+[14/27] aucune_0ms rép. 1 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=8601  validées=6581  débit=658 tx/s
+    tentatives=8601  abandons=2020 (23.5 % des tentatives)
+    échecs définitifs=2020  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_0ms_r1.csv
+[15/27] aleatoire_5ms rép. 1 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=3273  validées=3272  débit=327 tx/s
+    tentatives=4970  abandons=1698 (34.2 % des tentatives)
+    échecs définitifs=1  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_5ms_r1.csv
+[16/27] immediate_5ms rép. 3 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=3535  validées=3529  débit=353 tx/s
+    tentatives=5623  abandons=2094 (37.2 % des tentatives)
+    échecs définitifs=6  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_5ms_r3.csv
+[17/27] immediate_20ms rép. 1 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=1561  validées=1557  débit=156 tx/s
+    tentatives=2741  abandons=1184 (43.2 % des tentatives)
+    échecs définitifs=4  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_20ms_r1.csv
+[18/27] immediate_5ms rép. 2 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=3539  validées=3537  débit=354 tx/s
+    tentatives=5619  abandons=2082 (37.1 % des tentatives)
+    échecs définitifs=2  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_5ms_r2.csv
+[19/27] immediate_20ms rép. 3 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=1507  validées=1501  débit=150 tx/s
+    tentatives=2776  abandons=1275 (45.9 % des tentatives)
+    échecs définitifs=6  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_20ms_r3.csv
+[20/27] aleatoire_0ms rép. 2 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=5968  validées=5968  débit=597 tx/s
+    tentatives=7548  abandons=1580 (20.9 % des tentatives)
+    échecs définitifs=0  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_0ms_r2.csv
+[21/27] aucune_20ms rép. 2 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=2750  validées=1803  débit=180 tx/s
+    tentatives=2750  abandons=947 (34.4 % des tentatives)
+    échecs définitifs=947  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_20ms_r2.csv
+[22/27] aleatoire_20ms rép. 3 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=1317  validées=1307  débit=131 tx/s
+    tentatives=2585  abandons=1278 (49.4 % des tentatives)
+    échecs définitifs=10  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_20ms_r3.csv
+[23/27] aleatoire_0ms rép. 3 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=5077  validées=5077  débit=508 tx/s
+    tentatives=6886  abandons=1809 (26.3 % des tentatives)
+    échecs définitifs=0  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_0ms_r3.csv
+[24/27] aleatoire_20ms rép. 1 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=1381  validées=1371  débit=137 tx/s
+    tentatives=2589  abandons=1218 (47.0 % des tentatives)
+    échecs définitifs=10  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aleatoire_20ms_r1.csv
+[25/27] immediate_20ms rép. 2 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=1568  validées=1565  débit=156 tx/s
+    tentatives=2741  abandons=1176 (42.9 % des tentatives)
+    échecs définitifs=3  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_20ms_r2.csv
+[26/27] immediate_0ms rép. 2 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=6301  validées=6299  débit=630 tx/s
+    tentatives=8638  abandons=2339 (27.1 % des tentatives)
+    échecs définitifs=2  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\immediate_0ms_r2.csv
+[27/27] aucune_5ms rép. 1 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=5515  validées=3671  débit=367 tx/s
+    tentatives=5515  abandons=1844 (33.4 % des tentatives)
+    échecs définitifs=1844  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\brut\aucune_5ms_r1.csv
+Terminé : 27 exécutions -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3\q3_commun.csv
+Étape suivante : python graphes_q3.py

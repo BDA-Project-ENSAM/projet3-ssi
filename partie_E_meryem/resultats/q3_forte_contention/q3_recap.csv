@@ -1,0 +1,4 @@
+strategie,calcul_ms,n,debit_tx_s_moy,debit_tx_s_ecart,debit_tx_s_ic95,echecs_pct_moy,echecs_pct_ecart,echecs_pct_ic95,latence_ms_moy,latence_ms_ecart,latence_ms_ic95,latence_p99_ms_moy,latence_p99_ms_ecart,latence_p99_ms_ic95,reprises_moy,reprises_ecart,reprises_ic95,temps_perdu_s_moy,temps_perdu_s_ecart,temps_perdu_s_ic95
+Attente aléatoire (0–10 ms),0,3,163.5,2.31,5.73,6.19,0.44,1.1,45.28,0.38,0.95,132.74,2.01,4.98,5264.33,32.13,79.82,66.86,0.02,0.04
+Reprise immédiate,0,3,141.78,3.46,8.59,22.68,0.88,2.18,43.39,0.59,1.47,93.06,1.95,4.83,7905.67,107.92,268.08,67.96,0.22,0.55
+Sans reprise,0,3,139.84,5.14,12.77,85.5,0.27,0.66,8.23,0.16,0.4,13.1,0.22,0.55,0.0,0.0,0.0,67.47,0.23,0.58

@@ -1,0 +1,60 @@
+
+=== Partie E (Q3) — 2026-12-08 15:54:05 ===
+PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) | machine DESKTOP-5PMEHAV (Windows) | Python 3.13.2
+Série : q3_forte_contention
+Table : 1000 médecins, 1 services | index sur service : oui
+Plan de la lecture :
+  Aggregate  (cost=4.17..4.18 rows=1 width=8)
+    ->  Index Scan using gardes2_service_idx on gardes2  (cost=0.15..4.17 rows=1 width=0)
+          Index Cond: (service = 7)
+          Filter: de_garde
+Paramètres : 8 clients, 10 s, 3 répétition(s), 10 essais max, stratégies ['aucune', 'immediate', 'aleatoire'], calculs [0] ms, graine 2026
+9 exécutions, durée estimée ≈ 2 min
+Ordre : aleatoire_0ms_r2, immediate_0ms_r1, aucune_0ms_r3, aleatoire_0ms_r3, aucune_0ms_r1, aleatoire_0ms_r1, immediate_0ms_r2, immediate_0ms_r3, aucune_0ms_r2
+[1/9] aleatoire_0ms rép. 2 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=1744  validées=1640  débit=164 tx/s
+    tentatives=7020  abandons=5380 (76.6 % des tentatives)
+    échecs définitifs=104  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\aleatoire_0ms_r2.csv
+[2/9] immediate_0ms rép. 1 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=1833  validées=1407  débit=141 tx/s
+    tentatives=9819  abandons=8412 (85.7 % des tentatives)
+    échecs définitifs=426  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\immediate_0ms_r1.csv
+[3/9] aucune_0ms rép. 3 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=9465  validées=1360  débit=136 tx/s
+    tentatives=9465  abandons=8105 (85.6 % des tentatives)
+    échecs définitifs=8105  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\aucune_0ms_r3.csv
+[4/9] aleatoire_0ms rép. 3 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=1732  validées=1616  débit=162 tx/s
+    tentatives=6960  abandons=5344 (76.8 % des tentatives)
+    échecs définitifs=116  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\aleatoire_0ms_r3.csv
+[5/9] aucune_0ms rép. 1 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=9814  validées=1453  débit=145 tx/s
+    tentatives=9814  abandons=8361 (85.2 % des tentatives)
+    échecs définitifs=8361  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\aucune_0ms_r1.csv
+[6/9] aleatoire_0ms rép. 1 ...
+    stratégie=aleatoire clients=8 durée=10.0s
+    transactions logiques=1762  validées=1658  débit=166 tx/s
+    tentatives=7051  abandons=5393 (76.5 % des tentatives)
+    échecs définitifs=104  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\aleatoire_0ms_r1.csv
+[7/9] immediate_0ms rép. 2 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=1860  validées=1457  débit=146 tx/s
+    tentatives=9808  abandons=8351 (85.1 % des tentatives)
+    échecs définitifs=403  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\immediate_0ms_r2.csv
+[8/9] immediate_0ms rép. 3 ...
+    stratégie=immediate clients=8 durée=10.0s
+    transactions logiques=1812  validées=1393  débit=139 tx/s
+    tentatives=9595  abandons=8202 (85.5 % des tentatives)
+    échecs définitifs=419  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\immediate_0ms_r3.csv
+[9/9] aucune_0ms rép. 2 ...
+    stratégie=aucune clients=8 durée=10.0s
+    transactions logiques=9545  validées=1367  débit=137 tx/s
+    tentatives=9545  abandons=8178 (85.7 % des tentatives)
+    échecs définitifs=8178  -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\brut\aucune_0ms_r2.csv
+Terminé : 9 exécutions -> C:\Users\pc\Downloads\projet_ssi\scripts\..\resultats\q3_forte_contention\q3_commun.csv
+Étape suivante : python graphes_q3.py --etiquette forte_contention

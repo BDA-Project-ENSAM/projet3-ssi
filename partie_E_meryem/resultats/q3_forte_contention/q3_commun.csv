@@ -1,0 +1,10 @@
+experience,configuration,repetition,clients,duree_s,transactions_finalisees,commits,echecs_finaux,erreurs_40001,reprises,latence_ms
+E_reprises,aucune_0ms,1,8,9.969,9814,1453,8361,8361,0,8.054
+E_reprises,aucune_0ms,2,8,9.949,9545,1367,8178,8178,0,8.28
+E_reprises,aucune_0ms,3,8,9.972,9465,1360,8105,8105,0,8.361
+E_reprises,immediate_0ms,1,8,10.012,1833,1407,426,8412,7986,43.477
+E_reprises,immediate_0ms,2,8,10.001,1860,1457,403,8351,7948,42.763
+E_reprises,immediate_0ms,3,8,10.013,1812,1393,419,8202,7783,43.938
+E_reprises,aleatoire_0ms,1,8,10.006,1762,1658,104,5393,5289,44.885
+E_reprises,aleatoire_0ms,2,8,10.018,1744,1640,104,5380,5276,45.311
+E_reprises,aleatoire_0ms,3,8,10.031,1732,1616,116,5344,5228,45.648

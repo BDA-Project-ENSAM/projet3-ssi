@@ -1,0 +1,10 @@
+configuration,repetition,tentatives,tentatives_annulees_pct,autres_erreurs,latence_p50_ms,latence_p99_ms,temps_perdu_tentatives_s,temps_perdu_attentes_s
+aucune_0ms,1,9814,85.19,0,7.868,12.847,67.198,0.0
+aucune_0ms,2,9545,85.68,0,8.105,13.202,67.606,0.0
+aucune_0ms,3,9465,85.63,0,8.192,13.25,67.597,0.0
+immediate_0ms,1,9819,85.67,0,38.357,92.645,67.88,0.244
+immediate_0ms,2,9808,85.14,0,38.948,91.347,67.471,0.236
+immediate_0ms,3,9595,85.48,0,39.412,95.173,67.813,0.239
+aleatoire_0ms,1,7051,76.49,0,34.558,131.668,37.866,28.987
+aleatoire_0ms,2,7020,76.64,0,34.68,131.504,37.823,29.02
+aleatoire_0ms,3,6960,76.78,0,34.859,135.056,38.306,28.567
