@@ -8,3 +8,27 @@ q3_TEST/
 essai*.csv
 .env
 publier.bat
+
+# Configuration locale et identifiants
+.env.*
+!.env.example
+!.env.sample
+.pgpass
+pgpass.conf
+.pg_service.conf
+secrets/
+*.key
+*.pem
+
+# Environnements et caches Python
+.venv/
+venv/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Fichiers temporaires
+*.tmp
+*.swp
+*~

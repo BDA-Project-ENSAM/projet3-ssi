@@ -13,8 +13,8 @@ annulations (erreur 40001) est inutile, et comment réduire ce coût ?
 | `environnement/` | Mise en place commune : Docker, tables, scripts SQL de charge | Youssra |
 | `scripts/` | Outils communs : client Python, lancement pgbench, analyses, courbes | équipe |
 | `FORMAT_CSV.md` | Format commun des résultats | équipe |
-| `partie_A_youssra/` | Le problème : démonstration du write skew (REPEATABLE READ vs SERIALIZABLE) | Youssra |
-| `partie_B_ikram/` | SERIALIZABLE ou REPEATABLE READ + FOR UPDATE, de 1 à 32 clients | Ikram |
+| [`partie_A_youssra/`](partie_A_youssra/README.md) | Le problème : démonstration du write skew (REPEATABLE READ vs SERIALIZABLE) | Youssra |
+| [`partie_B_ikram/`](partie_B_ikram/README.md) | SERIALIZABLE ou REPEATABLE READ + FOR UPDATE, de 1 à 32 clients | Ikram |
 | `partie_C_fati/` | Les faux positifs : part des 40001 inutiles, effet de l'index | Fati |
 | `partie_D_douae/` | Pourquoi l'index aide : EXPLAIN, SIReadLock, READ ONLY DEFERRABLE | Douae |
 | `partie_E_meryem/` | Stratégies de reprise après un 40001, effet du temps de calcul | Meryem |

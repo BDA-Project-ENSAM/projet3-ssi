@@ -1,0 +1,15 @@
+pgbench (16.15 (Debian 16.15-1.pgdg13+2))
+transaction type: /tmp/sql/garde_rr_forupdate.sql
+scaling factor: 1
+query mode: simple
+number of clients: 4
+number of threads: 4
+maximum number of tries: 1
+duration: 10 s
+number of transactions actually processed: 7116
+number of failed transactions: 176 (2.414%)
+number of serialization failures: 176 (2.414%)
+number of deadlock failures: 0 (0.000%)
+latency average = 5.482 ms (including failures)
+initial connection time = 9.568 ms
+tps = 712.032631 (without initial connection time)
