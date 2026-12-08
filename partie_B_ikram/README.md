@@ -2,8 +2,6 @@
 
 **Responsable** Ikram
 
-Les [deux diapositives HTML](../presentation/diapos_ikram_partie_b.html) présentent le protocole et les résultats.
-
 ## Objectif
 
 Mesurer l’effet du nombre de clients concurrents sur le débit de transactions validées, le taux d’échec et la latence. Le banc d’essai compare deux scripts de gestion de gardes sous PostgreSQL 16.15.
