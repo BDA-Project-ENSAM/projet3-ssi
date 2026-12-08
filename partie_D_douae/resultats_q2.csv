@@ -1,0 +1,5 @@
+lignes;configuration;plan;temps_execution_ms;cout_estime_total;lignes_utiles;lignes_ecartees;sireadlock;granularite;note
+1000;sans index;Seq Scan;0.311;19.76;100;900;1;relation;mesure individuelle
+1000;avec index;Index Scan;0.100;10.16;100;0;2;page;mesure individuelle
+10000;sans index;Seq Scan;1.014;198.26;100;9900;1;relation;mesure individuelle
+10000;avec index;Index Scan;0.216;10.29;100;0;2;page;mesure individuelle

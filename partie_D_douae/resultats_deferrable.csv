@@ -1,0 +1,4 @@
+lignes;configuration;sireadlock;note
+10000;READ ONLY NOT DEFERRABLE sans concurrence;0;capture disponible
+10000;READ ONLY NOT DEFERRABLE avec concurrence;3;capture disponible
+10000;READ ONLY DEFERRABLE;0;capture des verrous uniquement - attente non documentee
