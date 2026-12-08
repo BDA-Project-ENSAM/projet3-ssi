@@ -1,0 +1,3 @@
+# Conserver les octets d’origine des CSV et des sorties pgbench.
+*.csv -text
+*.txt -text
