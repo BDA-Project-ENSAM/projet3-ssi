@@ -1,0 +1,21 @@
+# Serie 2 : 3 repetitions, sans recreer la table entre les essais
+=== sans index, 1 service
+failed 47190 (92.553%)  tps 380.057482
+failed 47260 (92.529%)  tps 382.037471
+failed 47384 (92.536%)  tps 382.504014
+=== sans index, 10 services
+failed 47011 (92.598%)  tps 376.040666
+failed 42220 (92.446%)  tps 345.295849
+failed 32487 (92.013%)  tps 282.190874
+=== avec index, 10 services
+failed 29935 (84.958%)  tps 530.387236
+failed 23569 (87.474%)  tps 338.955339
+failed 52720 (88.721%)  tps 670.553985
+=== avec index, 1 service par client
+failed 58868 (89.164%)  tps 715.672099
+failed 62768 (89.283%)  tps 753.715732
+failed 63401 (89.399%)  tps 751.936100
+=== sans index, 1 service par client
+failed 63708 (93.228%)  tps 462.954627
+failed 62030 (93.152%)  tps 456.246647
+failed 62036 (93.188%)  tps 453.726591

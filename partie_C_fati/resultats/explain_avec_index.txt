@@ -1,0 +1,8 @@
+EXPLAIN SELECT count(*) FROM recherche.medecins WHERE service = 3 AND de_garde;
+
+Aggregate  (cost=25.55..25.56 rows=1 width=8)
+  ->  Bitmap Heap Scan on medecins  (cost=5.05..25.30 rows=100 width=0)
+        Recheck Cond: (service = 3)
+        Filter: de_garde
+        ->  Bitmap Index Scan on idx_medecins_service  (cost=0.00..5.03 rows=100 width=0)
+              Index Cond: (service = 3)

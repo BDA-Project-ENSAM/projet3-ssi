@@ -1,0 +1,14 @@
+# Serie 3 : 5 repetitions, table recreee avant chaque essai (configurations SANS index uniquement)
+# Les configurations avec index de cette serie ne sont pas encore produites.
+=== sans index, 1 service
+failed 83335 (93.899%)  tps 541.825962
+failed 81469 (93.762%)  tps 542.344660
+failed 72363 (93.524%)  tps 501.320230
+failed 69969 (93.328%)  tps 500.345701
+failed 68697 (93.328%)  tps 491.314508
+=== sans index, 10 services
+failed 69416 (93.363%)  tps 493.817228
+failed 69325 (93.424%)  tps 488.266642
+failed 69300 (93.369%)  tps 492.353467
+failed 68921 (93.381%)  tps 488.783005
+failed 66810 (93.306%)  tps 479.466519
