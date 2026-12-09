@@ -13,6 +13,9 @@ Exemples :
   python3 client_ssi.py --clients 8 --duree 10 --strategie immediate --out ../resultats/q3_immediate.csv
   python3 client_ssi.py --clients 8 --duree 10 --strategie exponentielle
   python3 client_ssi.py --clients 8 --duree 10 --strategie aucune      # pas de reprise (pour Q1)
+  python3 client_ssi.py --clients 8 --duree 10 --strategie reordonnancement
+      # après un 40001 : la transaction passe en fin de file, le client exécute d'abord la suivante
+      # (un autre service tiré au hasard), puis revient à celle qui a échoué (10 essais au plus)
 Connexion : variables PGHOST, PGPORT, PGUSER (etudiant), PGDATABASE (concurrence).
 """
 import argparse, csv, os, random, threading, time
@@ -34,12 +37,77 @@ def attente(strategie, essai, rng):
     return 0.0
 
 
+def tentative(cur, s, ident, args):
+    """Une tentative de la transaction de garde ; renvoie (t0, t1, issue)."""
+    t0 = time.perf_counter()
+    issue = "commit"
+    try:
+        cur.execute("BEGIN ISOLATION LEVEL SERIALIZABLE")
+        cur.execute(SQL_LIRE, (s,))
+        cur.fetchone()
+        if args.pause_ms:
+            time.sleep(args.pause_ms / 1000)   # simule le temps applicatif entre lecture et écriture
+        cur.execute(SQL_ECRIRE, (ident, s))
+        cur.execute("COMMIT")
+    except errors.SerializationFailure:
+        issue = "40001"
+    except errors.DeadlockDetected:
+        issue = "40P01"
+    except psycopg.Error as e:
+        issue = "autre:" + (e.sqlstate or "?")
+    if issue != "commit":
+        try:
+            cur.execute("ROLLBACK")
+        except psycopg.Error:
+            pass
+    return t0, time.perf_counter(), issue
+
+
+def travailleur_reordonnancement(num, args, fin, cur, rng):
+    """Stratégie « ré-ordonnancement » : après un échec, la transaction est remise en fin de file
+    et le client exécute d'abord la transaction suivante (un autre service tiré au hasard),
+    puis il revient à celle qui a échoué. Au plus args.max_essais tentatives par transaction.
+
+    File d'attente du client (FIFO) : chaque élément = [tx, service, id_medecin, essais déjà faits].
+    Après la fin de la durée, le client ne crée plus de transaction : il termine celles qui sont
+    dans sa file (validation ou plafond d'essais), comme les autres stratégies terminent leurs reprises.
+    """
+    from collections import deque
+    local, tx, file = [], 0, deque()
+
+    def nouvelle():
+        nonlocal tx
+        tx += 1
+        s = rng.randint(1, args.nb_services)
+        k = rng.randint(0, 999 // args.nb_services)
+        return [tx, s, s + k * args.nb_services, 0]
+
+    while file or time.perf_counter() < fin:
+        if not file:
+            file.append(nouvelle())
+        t = file.popleft()
+        t[3] += 1
+        t0, t1, issue = tentative(cur, t[1], t[2], args)
+        local.append([num, t[0], t[3], t[1], t[2], f"{t0:.6f}", f"{t1:.6f}", issue])
+        if issue == "commit" or t[3] >= args.max_essais:
+            continue                                   # validée, ou abandonnée après le dernier essai
+        file.append(t)                                 # remise en fin de file
+        if len(file) == 1 and time.perf_counter() < fin:
+            file.appendleft(nouvelle())                # d'abord la transaction suivante, puis retour à t
+    return local
+
+
 def travailleur(num, args, fin, lignes, verrou):
     rng = random.Random(1000 + num)
     conninfo = (f"host={os.environ.get('PGHOST', 'localhost')} port={os.environ.get('PGPORT', '5432')} "
                 f"user={os.environ.get('PGUSER', 'etudiant')} dbname={os.environ.get('PGDATABASE', 'concurrence')}")
     with psycopg.connect(conninfo, autocommit=True) as conn:
         cur = conn.cursor()
+        if args.strategie == "reordonnancement":
+            local = travailleur_reordonnancement(num, args, fin, cur, rng)
+            with verrou:
+                lignes.extend(local)
+            return
         local, tx = [], 0
         while time.perf_counter() < fin:
             tx += 1
@@ -83,7 +151,7 @@ def main():
     p.add_argument("--clients", type=int, default=8)
     p.add_argument("--duree", type=float, default=10, help="secondes")
     p.add_argument("--strategie", default="immediate",
-                   choices=["aucune", "immediate", "aleatoire", "exponentielle"])
+                   choices=["aucune", "immediate", "aleatoire", "exponentielle", "reordonnancement"])
     p.add_argument("--max-essais", type=int, default=10)
     p.add_argument("--nb-services", type=int, default=50)
     p.add_argument("--pause-ms", type=float, default=0, help="pause entre lecture et écriture")

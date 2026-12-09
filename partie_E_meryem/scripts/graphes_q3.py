@@ -33,8 +33,10 @@ df["echecs_pct"] = 100 * df["echecs_finaux"] / (df["commits"] + df["echecs_finau
 df["temps_perdu_s"] = df["temps_perdu_tentatives_s"] + df["temps_perdu_attentes_s"]
 
 NOMS = {"aucune": "Sans reprise", "immediate": "Reprise immédiate",
-        "aleatoire": "Attente aléatoire (0–10 ms)", "exponentielle": "Attente exponentielle"}
-COULEURS = {"aucune": "#9E9E9E", "immediate": "#C0504D", "aleatoire": "#1F3A5F", "exponentielle": "#E69F00"}
+        "aleatoire": "Attente aléatoire (0–10 ms)", "exponentielle": "Attente exponentielle",
+        "reordonnancement": "Ré-ordonnancement"}
+COULEURS = {"aucune": "#9E9E9E", "immediate": "#C0504D", "aleatoire": "#1F3A5F", "exponentielle": "#E69F00",
+            "reordonnancement": "#2A9D8F"}
 ORDRE = [s for s in NOMS if s in df["strategie"].unique()]
 MESURES = {"debit_tx_s": "Débit validé (tx/s)", "echecs_pct": "Échecs finaux (%)",
            "latence_ms": "Latence moyenne (ms)", "latence_p99_ms": "Latence p99 (ms)",
