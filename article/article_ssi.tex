@@ -1,0 +1,405 @@
+% Article — Projet 3 SSI, ENSAM Meknès. Compilation : xelatex article_ssi.tex (deux passes)
+% Mise en page au format des actes Springer LNCS (bloc de texte 12,2 x 19,3 cm, corps 10 pt).
+% Pour une soumission, reprendre le contenu dans la classe officielle llncs.cls.
+\documentclass[10pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{french}
+\setotherlanguage{english}
+\setmainfont{TeX Gyre Termes}
+\setsansfont{TeX Gyre Heros}
+\setmonofont[Scale=0.85]{DejaVu Sans Mono}
+\usepackage[a4paper,textwidth=12.2cm,textheight=19.3cm,centering]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titleformat{\section}{\normalsize\bfseries\scshape}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\setlist{itemsep=1pt,topsep=3pt,parsep=0pt,leftmargin=1.1em}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\num}[1]{#1}
+\sloppy
+
+\title{\Large\bfseries Le vrai coût de la sérialisabilité :\\ abandons, faux positifs et stratégies de reprise\\ dans PostgreSQL (SSI)}
+\author{\normalsize Youssra Haddouch \quad Ikram Ech-Charqy \quad Fatima Zahra Azzi\\ Douae El Aalama \quad Meryem Abouchiba\\[2pt]
+\small École nationale supérieure d'arts et métiers de Meknès, Université Moulay Ismaïl, Maroc}
+\date{}
+
+\begin{document}
+
+\maketitle
+\vspace{-1.2em}
+
+\small
+\begin{quote}\textbf{Résumé.} PostgreSQL garantit la sérialisabilité grâce à la \emph{Serializable Snapshot Isolation} (SSI) : il surveille les antidépendances lecture → écriture et annule une transaction (erreur 40001) lorsqu'une structure dangereuse apparaît. Cette détection est conservatrice. Nous mesurons ce qu'elle coûte sur un scénario de gardes médicales, avec PostgreSQL 16.15. Sous charge, SERIALIZABLE valide en moyenne jusqu'à 3,6 fois moins de transactions que REPEATABLE READ avec verrouillage explicite et fait échouer 80 \% des transactions sans reprise. Le rejeu de 45 279 abandons par graphe de précédence montre que 65 à 75 \% d'entre eux ne correspondaient à aucun cycle : ce sont des faux positifs. Nous montrons que ces faux positifs viennent de la promotion des verrous de prédicat de la ligne vers la page ou la relation : lorsque chaque transaction ne verrouille que ses propres lignes, le taux d'abandon d'une charge sans conflit passe de 47 \% à moins de 0,5 \%. Enfin, une reprise après une courte attente aléatoire divise par 3,7 les échecs finaux en forte contention. Scripts, données brutes et analyses sont publiés.
+
+\smallskip
+\textbf{Mots-clés.} PostgreSQL, isolation par instantané, SSI, write skew, verrous de prédicat, faux positifs, reprise transactionnelle.
+
+\smallskip
+\end{quote}\begin{quote}\begin{english}
+\textbf{Abstract.} PostgreSQL provides serializability through Serializable Snapshot Isolation (SSI), which aborts transactions (error 40001) when it detects a dangerous structure of read-write antidependencies. We measure the cost of this conservative detection on PostgreSQL 16.15. Under load, SERIALIZABLE commits up to 3.6 times fewer transactions than REPEATABLE READ with explicit locking. Replaying 45,279 aborts on a precedence graph shows that 65--75\% of them were false positives. We trace these false positives to the promotion of predicate locks from tuples to pages or relations: with tuple-level or per-service page locks, the abort rate of a conflict-free workload drops from 47\% to below 0.5\%. A short random back-off before retry cuts final failures by a factor of 3.7 under high contention.
+\end{english}\end{quote}
+\normalsize
+\vspace{0.6em}
+
+
+% =====================================================================================
+\section{Introduction}
+
+Le niveau SERIALIZABLE garantit que le résultat de transactions concurrentes est celui d'un ordre série. Pour l'obtenir sans verrous de lecture, PostgreSQL utilise depuis sa version 9.1 la SSI~\cite{cahill08,ports12} : les transactions s'exécutent sous isolation par instantané, et le système annule l'une d'elles lorsqu'il repère deux antidépendances lecture → écriture consécutives, la \emph{structure dangereuse} de Fekete et al.~\cite{fekete05}. Cette détection est conservatrice : elle ne vérifie pas que le cycle se ferme. Le taux d'annulation dépend en outre de détails que le développeur ne voit pas : plan d'exécution, granularité des verrous de prédicat, réglages de mémoire. Beaucoup d'équipes renoncent à SERIALIZABLE par crainte de ces abandons.
+
+Nous étudions trois questions, posées par le sujet de recherche du module :
+\begin{itemize}
+\item \textbf{Q1.} Quelle part des abandons 40001 est nécessaire, et quelle part correspond à des faux positifs ?
+\item \textbf{Q2.} Comment le plan d'exécution, la promotion des verrous de prédicat et READ ONLY DEFERRABLE modifient-ils le taux d'abandon ?
+\item \textbf{Q3.} Quelle stratégie de reprise minimise le temps perdu ?
+\end{itemize}
+
+\textbf{Contributions.} (i) Une démonstration reproductible du write skew et de sa détection (§\ref{sec:a}). (ii) Une mesure du coût de SSI face au verrouillage explicite, de 1 à 32 clients (§\ref{sec:b}). (iii) Une estimation de la part des faux positifs par deux méthodes : une charge sans conflit logique (§\ref{sec:c}) et le rejeu de 45 279 abandons par graphe de précédence (§\ref{sec:rejeu}). (iv) Une expérience qui isole la cause de ces faux positifs, la promotion des verrous de prédicat (§\ref{sec:d}). (v) Une comparaison statistique des stratégies de reprise (§\ref{sec:e}). Tout le matériel est publié dans un dépôt Git (§\ref{sec:repro}).
+
+% =====================================================================================
+\section{Contexte et travaux connexes}\label{sec:contexte}
+
+\textbf{Isolation par instantané.} Sous SI, chaque transaction lit l'état validé au début de sa première requête ; deux écritures concurrentes de la même ligne sont interdites. Berenson et al.~\cite{berenson95} ont montré que SI n'est pas sérialisable : elle admet le \emph{write skew}, où deux transactions lisent des données qui se recouvrent puis écrivent des données disjointes.
+
+\textbf{Structure dangereuse.} Adya~\cite{adya00} définit le graphe de sérialisation multiversion, dont les arcs sont de type ww, wr ou rw (antidépendance). Fekete et al.~\cite{fekete05} prouvent que tout cycle d'une exécution SI non sérialisable contient deux arcs rw consécutifs entre transactions concurrentes. La transaction du milieu est le \emph{pivot}. Ils en tirent une analyse statique des programmes et deux corrections : matérialiser le conflit, ou promouvoir la lecture en écriture, par exemple avec \code{SELECT FOR UPDATE}.
+
+\textbf{SSI.} Cahill et al.~\cite{cahill08} détectent la structure dangereuse à l'exécution. Chaque lecture pose un verrou SIREAD non bloquant ; une transaction qui reçoit et émet un arc rw est annulée. Le test ignore l'ordre des validations et la fermeture du cycle : il produit des faux positifs, d'autant plus que les verrous sont grossiers (pages dans Berkeley DB).
+
+\textbf{SSI dans PostgreSQL.} Ports et Grittner~\cite{ports12} décrivent la première mise en œuvre dans un SGBD de production. Les verrous de prédicat portent sur des lignes, des pages ou des relations, et sont promus vers une granularité plus grossière pour borner la mémoire. Un test sur l'ordre des validations réduit les faux positifs. Les transactions READ ONLY DEFERRABLE attendent un instantané sûr puis ne posent plus de verrous. Sur leurs bancs d'essai, peu contendus, le surcoût face à SI reste sous 7 \% et les échecs sous 1 \%. La documentation~\cite{pgdoc} recommande d'indexer, de déclarer les lectures READ ONLY et, si les verrous de page sont fusionnés en verrous de relation, de relever les paramètres \code{max\_pred\_locks\_*}.
+
+\textbf{Vérification d'historiques.} La théorie classique de la sérialisabilité par conflits~\cite{bernstein87} ramène la correction d'un historique à l'absence de cycle dans son graphe de précédence. Elle sert aujourd'hui à tester des SGBD réels à partir d'historiques observés, comme le fait Elle~\cite{elle20}. Notre outil de rejeu applique cette idée à nos propres journaux, pour classer chaque abandon.
+
+\textbf{Notre position.} Ces travaux mesurent SSI sous faible contention. Nous la mesurons sous contention modérée à forte, quantifions la part des faux positifs par rejeu, et relions cette part à la granularité des verrous dans PostgreSQL 16.
+
+% =====================================================================================
+\section{Méthodologie}\label{sec:methode}
+
+\textbf{Environnement.} PostgreSQL 16.15 dans le conteneur Docker \code{tp\_conc\_pg} (poste A, Windows), base \code{concurrence}, schéma \code{recherche}, réglages par défaut (\code{max\_pred\_locks\_per\_transaction}~=~64, \code{max\_pred\_locks\_per\_page}~=~2). Les charges sont produites par \code{pgbench} 16.15 ou par un client Python (psycopg~3) qui journalise chaque tentative. L'expérience de la §\ref{sec:d} a été rejouée sur un second poste (poste B : PostgreSQL 16.15 natif sous Linux, 2 cœurs) ; nous n'y comparons que des configurations mesurées sur ce même poste.
+
+\textbf{Scénario.} La règle « au moins un médecin de garde » du scénario des gardes de nuit. La table commune \code{gardes2(id, medecin, service, de\_garde)} contient 1~000 médecins répartis en $N$ services, le médecin $i$ appartenant au service $((i-1) \bmod N)+1$ ; les services sont donc entrelacés sur toutes les pages. Une transaction tire un service $s$, compte ses médecins de garde, puis inverse l'état de garde d'un médecin de $s$ :
+\begin{quote}\small\ttfamily
+SELECT count(*) FROM gardes2\\ \quad WHERE service = s AND de\_garde;\\
+UPDATE gardes2 SET de\_garde = NOT de\_garde\\ \quad WHERE id = :id;
+\end{quote}
+Deux transactions concurrentes sur le même service forment un cycle de deux arcs rw ; sur des services différents, elles n'ont aucune dépendance logique.
+
+\textbf{Indicateurs.} Un \emph{abandon} est une tentative annulée par 40001. Le \emph{taux d'abandon} rapporte les abandons aux tentatives ; le \emph{taux d'échec final} rapporte aux transactions logiques celles qui n'aboutissent pas après leur dernière tentative. Le \emph{débit} compte les transactions validées par seconde.
+
+\textbf{Charges.} Le tableau~\ref{tab:charges} résume les dispositifs. Chaque partie a sa propre table et son propre outil, si bien que nous ne comparons pas les valeurs absolues d'une partie à l'autre.
+
+\begin{table}[t]
+\centering\small
+\caption{Charges par partie. « Privé » : chaque client travaille sur un service qui lui est réservé.}\label{tab:charges}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}lXlrl@{}}
+\toprule
+Partie & Table, services, index & Outil & Clients & Tentatives \\
+\midrule
+A & \code{gardes}, 2 médecins & psql, 2 sessions & 2 & 1 \\
+B & \code{gardes2}, 50 services, index & pgbench, 4 fils au plus & 1 à 32 & 1 \\
+C & \code{medecins}, 10 services, avec ou sans index & pgbench, 2 fils & 8 & 1 \\
+D & \code{gardes\_p3}, 1~000 ou 10~000 lignes & psql, \code{pg\_locks} & 1 ou 2 & -- \\
+E & \code{gardes2}, 50 puis 1 service, index & client Python & 8 & 1 ou 10 \\
+F & \code{medecins}, 10 services privés, index & pgbench, 2 fils & 8 & 1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Statistiques.} Chaque configuration est répétée 3 à 5 fois (essais de 10 s). Nous donnons la moyenne et la demi-largeur de l'intervalle de confiance à 95 \% (loi de Student). Deux configurations sont comparées par un test $t$ de Welch, avec l'IC à 95 \% de la différence. Avec si peu de répétitions, une différence non significative n'établit pas une équivalence.
+
+\begin{table}[t]
+\centering\small
+\caption{Plan d'expériences.}\label{tab:plan}
+\begin{tabularx}{\textwidth}{@{}lXr@{}}
+\toprule
+Volet & Dispositif & Essais \\
+\midrule
+A & 2 sessions, 2 médecins, ordre imposé ; RR puis SERIALIZABLE & 2 \\
+B & SSI vs RR+FOR UPDATE ; 1 à 32 clients ; 50 services, index & 30 \\
+C & 8 clients sans reprise ; service commun, tiré parmi 10, ou privé ; avec ou sans index & 29 \\
+D & EXPLAIN ANALYZE et \code{pg\_locks} ; 1~000 et 10~000 lignes ; DEFERRABLE & 7 \\
+E & 8 clients ; 3 stratégies de reprise × 0, 5, 20 ms de calcul ; 50 services, puis 1 service & 36 \\
+Rejeu & graphe de précédence des journaux de E & 45 279 abandons \\
+F & charge à service privé ; 4 granularités de verrou (poste B) & 20 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================================
+\section{Résultats}\label{sec:resultats}
+
+\subsection{Le write skew et sa détection (A)}\label{sec:a}
+
+Deux médecins sont de garde. Deux sessions lisent chacune « 2 médecins de garde », retirent chacune son médecin, puis valident dans cet ordre. En REPEATABLE READ, les deux validations réussissent et il ne reste aucun médecin de garde, sans aucune erreur. En SERIALIZABLE, la seconde validation échoue avec le code 40001 et le motif « Canceled on identification as a pivot, during commit attempt » ; il reste un médecin de garde. Chaque transaction a lu la ligne que l'autre modifie : deux arcs rw forment un cycle (figure~\ref{fig:cycle}), qu'aucun ordre série ne produit. Notre outil de rejeu (§\ref{sec:rejeu}) retrouve ce cycle sur l'historique REPEATABLE READ, et constate que l'historique validé en SERIALIZABLE est acyclique.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small, n/.style={draw, rounded corners, minimum width=2.4cm, minimum height=0.8cm, align=center}]
+\node[n] (t1) {T1 (Alami)\\ \scriptsize lit 2, écrit Alami};
+\node[n, right=1.6cm of t1] (t2) {T2 (Bennani)\\ \scriptsize lit 2, écrit Bennani};
+\draw[-{Stealth}, thick, bend left=25] (t1.north east) to node[above, font=\scriptsize]{rw : T1 a lu Bennani} (t2.north west);
+\draw[-{Stealth}, thick, bend left=25] (t2.south west) to node[below, font=\scriptsize]{rw : T2 a lu Alami} (t1.south east);
+\end{tikzpicture}
+\caption{Cycle de deux antidépendances dans le scénario des gardes. Sous SERIALIZABLE, T2 est annulée comme pivot.}\label{fig:cycle}
+\end{figure}
+
+\subsection{Coût face au verrouillage explicite (B)}\label{sec:b}
+
+Nous comparons SSI au contournement classique : rester en REPEATABLE READ et verrouiller les lignes lues avec \code{SELECT … FOR UPDATE} (RR+FU), sans reprise (\code{--max-tries=1}). Le tableau~\ref{tab:b} et la figure~\ref{fig:b} montrent qu'à un client les deux niveaux valident environ 200 transactions par seconde. Au-delà, RR+FU croît jusqu'à 2~461,77 tx/s à 32 clients, tandis que SSI plafonne entre 565 et 686 tx/s, soit un rapport de 3,59. Les échecs de SSI dépassent 48 \% dès 4 clients et atteignent 79,93 \% à 32 clients, contre 21,45 \% pour RR+FU.
+
+\begin{table}[t]
+\centering\small
+\caption{Partie B : moyennes de 3 essais. Dernière colonne : test de Welch sur le débit.}\label{tab:b}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Débit (tx/s)} & \multicolumn{2}{c}{Échecs (\%)} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Clients & SSI & RR+FU & SSI & RR+FU & $p$ (débit) \\
+\midrule
+1  & 197,53 & 202,50   & 0,00  & 0,00  & 0,52 \\
+4  & 601,67 & 799,30   & 48,45 & 2,47  & 0,033 \\
+8  & 580,30 & 1~108,73 & 70,68 & 5,48  & 0,16 \\
+16 & 565,37 & 1~892,77 & 78,19 & 11,43 & 0,003 \\
+32 & 686,43 & 2~461,77 & 79,93 & 21,45 & 0,069 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig_b.pdf}
+\caption{Partie B : débit validé et échecs, moyennes et IC à 95 \% sur 3 essais.}\label{fig:b}
+\end{figure}
+
+L'écart d'échecs est très net à toute charge ($p < 0{,}005$ de 4 à 32 clients). L'écart de débit l'est à 4 et 16 clients, mais pas à 8 et 32 : à 32 clients, l'écart-type de RR+FU atteint 864 tx/s sur trois essais, et l'IC à 95 \% de la différence (1~775 ± 2~110 tx/s) contient zéro. Deux réserves s'imposent. Les deux scripts n'utilisent pas la même lecture (\code{COUNT(*)} contre sélection verrouillante), et aucun ne vérifie l'invariant de garde : la comparaison porte sur le coût, pas sur une garantie équivalente. FOR UPDATE ne protège que les lignes que le programmeur pense à verrouiller, alors que SSI protège tout.
+
+\subsection{Abandons sans conflit logique (C)}\label{sec:c}
+
+Pour isoler les faux positifs, chaque client reçoit un service \emph{privé} : ses lectures et écritures sont disjointes de celles des autres, et aucun ordre série n'est menacé. Tout 40001 y est donc un faux positif. La table \code{medecins} (1~000 médecins, 10 services entrelacés) est utilisée avec 8 clients et une seule tentative.
+
+\begin{table}[t]
+\centering\small
+\caption{Partie C : taux d'abandon (\%) et débit (tx/s), moyenne ± IC à 95 \%. Série 2 : 3 essais, table conservée ; série 3 : 5 essais, table recréée.}\label{tab:c}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Série & Configuration & Abandons & Débit \\
+\midrule
+\multirow{5}{*}{2} & sans index, 1 service & 92,54 ± 0,03 & 381,5 ± 3,2 \\
+ & sans index, 10 services & 92,35 ± 0,75 & 334,5 ± 118,9 \\
+ & avec index, 10 services & 87,05 ± 4,76 & 513,3 ± 413,5 \\
+ & \textbf{sans index, privé} & \textbf{93,19 ± 0,09} & 457,6 ± 11,8 \\
+ & \textbf{avec index, privé} & \textbf{89,28 ± 0,29} & 740,4 ± 53,3 \\
+\midrule
+\multirow{2}{*}{3} & sans index, 1 service & 93,57 ± 0,32 & 515,4 ± 30,6 \\
+ & sans index, 10 services & 93,37 ± 0,05 & 488,5 ± 6,9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le tableau~\ref{tab:c} montre que, sans index, 93 \% des tentatives sont annulées, que les clients partagent un service ou non. Avec index et services privés, le taux baisse de 3,91 points (IC à 95 \% : ± 0,26 ; $p < 0{,}001$) et le débit est multiplié par 1,62 ($p = 0{,}001$), mais 89 \% des tentatives restent annulées alors qu'aucune n'avait de conflit. Un essai isolé (série 1) donne 78,8 \% avec index : l'état initial de la table, et notamment les versions mortes laissées par les mises à jour, fait varier l'effet d'une série à l'autre. Nous ne retenons donc pas une estimation unique de l'effet de l'index.
+
+\subsection{Rejeu : quelle part des 40001 était nécessaire ? (Q1)}\label{sec:rejeu}
+
+La charge de la §\ref{sec:c} est un cas limite. Pour une charge où de vrais conflits existent, nous rejouons les journaux de la partie E : 27 essais à 50 services, 8 clients, où chaque tentative est enregistrée avec son service, son médecin, ses instants de début et de fin et son issue. Notre outil (\code{analyse/rejeu\_graphe.py}) construit le graphe de sérialisation multiversion~\cite{adya00} des transactions validées : arcs ww et wr entre transactions successives, arcs rw entre transactions concurrentes qui lisent et écrivent le même service. Chaque tentative annulée est ensuite rejouée « comme si elle avait validé » : l'abandon était \emph{nécessaire} si un cycle passe par elle, sinon c'est un \emph{faux positif}.
+
+Les instants sont pris côté client, avant \code{BEGIN} et après \code{COMMIT} : ils élargissent la fenêtre réelle des transactions et créent des concurrences apparentes. Nous le vérifions sur les transactions validées : 3~712 paires validées d'un même service semblent se chevaucher, alors que SSI interdit leur concurrence réelle. Ces chevauchements sont courts (médiane 1,4 ms, 99\textsuperscript{e} centile 3,5 ms, pour des transactions d'environ 10 ms). Nous rétrécissons donc chaque intervalle de $\tau/2$ à chaque bout et rapportons deux valeurs : $\tau = 0$, qui donne un minorant de la part des faux positifs, et $\tau = 4$~ms, au-delà duquel 19 historiques validés sur 27 redeviennent acycliques, comme la SSI le garantit.
+
+\begin{table}[t]
+\centering\small
+\caption{Rejeu des 45 279 abandons des 27 essais à 50 services.}\label{tab:rejeu}
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+$\tau$ & Historiques acycliques & Nécessaires & Faux positifs \\
+\midrule
+0 ms & 0 / 27 & 15 712 & 29 567 (65,3 \%) \\
+4 ms & 19 / 27 & 11 525 & 33 754 (74,5 \%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig_rejeu.pdf}
+\caption{Part des 40001 sans aucune tentative concurrente du même service (critère le plus strict, $\tau = 0$), par condition ; moyenne et IC à 95 \% sur 3 essais.}\label{fig:rejeu}
+\end{figure}
+
+Le tableau~\ref{tab:rejeu} répond à Q1 : à 50 services, \textbf{entre 65 et 75 \% des abandons 40001 étaient des faux positifs}. Même avec le critère le plus strict (aucune tentative concurrente du même service, quelle que soit son issue), la part est de 59,1 \%. Elle varie peu avec la stratégie de reprise et augmente légèrement avec le temps de calcul (figure~\ref{fig:rejeu}). En contention maximale (un seul service), tous les abandons ont un partenaire concurrent du même service : la part de faux positifs y est nulle, comme attendu. Le tableau~\ref{tab:rejeu2} détaille, pour chaque condition, la répartition des abandons selon le critère strict : un partenaire validé, un partenaire seulement annulé, ou aucun partenaire.
+
+\begin{table}[t]
+\centering\small
+\caption{Classement des abandons par condition (3 essais chacune, $\tau = 0$). « Avorté » : le seul partenaire du même service a lui aussi été annulé.}\label{tab:rejeu2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Charge & Stratégie, calcul & Abandons & Partenaire validé & Avorté & Aucun & \% aucun \\
+\midrule
+50 serv. & sans reprise, 0 ms & 6~152 & 2~725 & 196 & 3~231 & 52,5 \\
+ & immédiate, 0 ms & 6~378 & 3~016 & 117 & 3~245 & 50,7 \\
+ & aléatoire, 0 ms & 4~852 & 2~122 & 103 & 2~627 & 53,7 \\
+ & sans reprise, 5 ms & 5~239 & 1~782 & 374 & 3~083 & 57,9 \\
+ & immédiate, 5 ms & 7~204 & 1~929 & 594 & 4~681 & 64,3 \\
+ & aléatoire, 5 ms & 5~268 & 1~545 & 327 & 3~396 & 64,3 \\
+ & sans reprise, 20 ms & 3~123 & 816 & 328 & 1~979 & 62,9 \\
+ & immédiate, 20 ms & 3~635 & 956 & 348 & 2~331 & 64,2 \\
+ & aléatoire, 20 ms & 3~428 & 821 & 410 & 2~197 & 63,5 \\
+\midrule
+1 serv. & les trois, 0 ms & 65~726 & 65~726 & 0 & 0 & 0,0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le rejeu par graphe compte aussi comme inutiles les abandons « avortés » : le partenaire n'ayant pas validé, l'abandon ne fermait aucun cycle validé. C'est pourquoi il donne 65,3 \% au lieu de 59,1 \%.
+
+\subsection{Granularité des verrous de prédicat (Q2)}\label{sec:d}
+
+\begin{table}[t]
+\centering\small
+\caption{Lecture du service 1 (100 lignes sur 1~000), avant et après l'index : plan réel et verrous SIRead relevés dans \code{pg\_locks} (mesures individuelles).}\label{tab:d}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Sans index & Avec index \\
+\midrule
+Plan & Seq Scan & Index Scan \\
+Lignes écartées par le filtre & 900 & 0 \\
+Coût estimé & 19,76 & 10,16 \\
+Temps d'exécution & 0,311 ms & 0,100 ms \\
+Verrous SIRead & 1 relation & 2 pages (table, index) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Plan d'exécution.} Sur 1~000 lignes en 10 services, la lecture d'un service passe d'un Seq Scan (0,311 ms, 900 lignes écartées par le filtre) à un Index Scan (0,100 ms) après création de l'index. Dans \code{pg\_locks}, le Seq Scan pose un verrou SIRead sur toute la relation ; l'Index Scan pose deux verrous de page, l'un sur la table, l'autre sur l'index. Sur 10~000 lignes, le changement de granularité est le même (1,014 ms contre 0,216 ms). Avec un verrou de relation, toute écriture dans la table crée un arc rw, ce qui explique les 93 \% d'abandons sans index de la §\ref{sec:c}.
+
+\textbf{Pourquoi l'index ne suffit pas.} Les services sont entrelacés : chaque page contient des médecins de tous les services. Lire un service verrouille donc des lignes sur chaque page. Dès que plus de \code{max\_pred\_locks\_per\_page} = 2 lignes d'une page sont verrouillées, PostgreSQL promeut ces verrous en un verrou de page~\cite{pgdoc,ports12}. Nous avons testé cette hypothèse sur le poste B, avec la charge à service privé de la §\ref{sec:c} (5 essais par configuration) :
+\begin{itemize}
+\item \textbf{P0} : rangement d'origine et réglages par défaut. La lecture d'un service verrouille les 6 pages de la table, c'est-à-dire toutes.
+\item \textbf{P1} : \code{max\_pred\_locks\_per\_page} = 1~000. Les 100 verrous de ligne d'une transaction dépassent alors \code{max\_pred\_locks\_per\_relation} (32 par défaut) : ils sont promus en un verrou de relation.
+\item \textbf{P2} : table triée par service (\code{CLUSTER}) avec \code{fillfactor} = 10, soit 1,14 service par page. La lecture verrouille 6 pages, celles du service seul.
+\item \textbf{P3} : \code{max\_pred\_locks\_per\_page} = \code{max\_pred\_locks\_per\_relation} = 1~000. La lecture pose 100 verrous de ligne.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig_f.pdf}
+\caption{Charge sans conflit logique (8 clients, chacun sur son service) : taux d'abandon selon la granularité des verrous (poste B, 5 essais, IC à 95 \%).}\label{fig:f}
+\end{figure}
+
+La figure~\ref{fig:f} confirme l'hypothèse. Dès que les verrous ne couvrent plus les lignes des autres services, les abandons passent de 47,28 \% (± 1,41) à 0,41 \% (P2) et 0,31 \% (P3), et le débit validé passe de 3~788 à 7~330 et 6~026 tx/s. À l'inverse, supprimer la seule promotion vers la page aggrave le taux (70,12 \%), car la promotion vers la relation prend le relais. Les faux positifs de la §\ref{sec:c} sont donc dus à la granularité, et non à la logique de la détection. Le taux de P0 (47 \%) diffère de celui du poste A (89 \%) ; seules les comparaisons internes au poste B sont interprétées.
+
+\textbf{Lectures seules.} Une lecture SERIALIZABLE READ ONLY NOT DEFERRABLE de la table de 10~000 lignes pose 0 verrou SIRead sans écriture concurrente, et 3 avec une écriture concurrente ; déclarée DEFERRABLE, elle n'en pose aucun. Cela illustre l'instantané sûr de Ports et Grittner~\cite{ports12}. Nous n'avons pas mesuré la durée d'attente de l'instantané sûr.
+
+\subsection{Stratégies de reprise (Q3)}\label{sec:e}
+
+Nous comparons l'absence de reprise, la reprise immédiate et une attente uniforme de 0 à 10 ms avant reprise, avec au plus 10 tentatives (8 clients, 3 répétitions, ordre des essais mélangé, table remise à zéro entre essais). Chaque client exécute la boucle suivante et journalise chaque tentative :
+\begin{quote}\small
+\textbf{pour} chaque transaction logique : tirer $s$ et un médecin de $s$ ;\\
+\quad \textbf{pour} essai $= 1$ à $10$ : \code{BEGIN SERIALIZABLE} ; lire ; attendre le calcul ; écrire ; \code{COMMIT} ;\\
+\qquad si succès : sortir ; si 40001 : \code{ROLLBACK}, puis attendre $0$ (immédiate) ou $U(0, 10)$ ms (aléatoire) ;\\
+\quad sans reprise : une seule tentative.
+\end{quote}
+La transaction rejouée reprend depuis le \code{BEGIN} avec le même service et le même médecin, comme le recommande la documentation~\cite{pgdoc}.
+
+\begin{table}[t]
+\centering\small
+\caption{Partie E, 0 ms de calcul : débit (± IC à 95 \%), échecs finaux et latence de la transaction logique (reprises et attentes comprises).}\label{tab:e}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Charge & Stratégie & Débit (tx/s) & Échecs & Lat. (ms) \\
+\midrule
+\multirow{3}{*}{50 serv.} & sans reprise & 707,10 ± 230,15 & 22,63 \% & 8,79 \\
+ & immédiate & 640,49 ± 19,79 & 0,01 \% & 12,42 \\
+ & aléatoire & 579,55 ± 160,24 & 0,00 \% & 13,84 \\
+\midrule
+\multirow{3}{*}{1 serv.} & sans reprise & 139,84 ± 12,77 & 85,50 \% & 8,23 \\
+ & immédiate & 141,78 ± 8,59 & 22,68 \% & 43,39 \\
+ & aléatoire & \textbf{163,50 ± 5,73} & \textbf{6,19 \%} & 45,28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig_e.pdf}
+\caption{Échecs finaux par stratégie de reprise, 0 ms de calcul (3 essais, IC à 95 \%).}\label{fig:e}
+\end{figure}
+
+Rejouer est indispensable : sans reprise, 22,6 \% des transactions sont perdues à 50 services et 85,5 \% à un service (tableau~\ref{tab:e}, figure~\ref{fig:e}). Le débit « sans reprise » est le plus élevé à 50 services, mais il est trompeur, puisqu'une transaction annulée est simplement abandonnée. À 50 services, reprise immédiate et attente aléatoire ne se distinguent pas (débit : $p = 0{,}24$). En contention maximale, l'attente aléatoire divise les échecs finaux par 3,7 (écart de 16,5 points, IC ± 1,8, $p < 0{,}001$) et augmente le débit de 15 \% ($p = 0{,}002$) : elle désynchronise des clients qui, rejoués au même instant, se percuteraient de nouveau.
+
+\textbf{Durée des transactions.} Le tableau~\ref{tab:e2} fait varier le temps de calcul simulé entre la lecture et l'écriture, à 50 services. Un calcul de 5 puis 20 ms fait passer la part de tentatives annulées d'environ 25 \% à 44 \% en reprise immédiate.
+
+\begin{table}[t]
+\centering\small
+\caption{Partie E, 50 services : effet du temps de calcul (moyennes de 3 essais). Annulées : part des tentatives ; échecs : part des transactions logiques ; temps perdu : durée cumulée des tentatives annulées et des attentes, sur les 8 clients et 10 s.}\label{tab:e2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rlrrrrr@{}}
+\toprule
+Calcul & Stratégie & Débit (tx/s) & Annulées & Échecs & Latence & Temps perdu \\
+\midrule
+0 ms & sans reprise & 707,10 & 22,6 \% & 22,63 \% & 8,79 ms & 14,5 s \\
+ & immédiate & 640,49 & 24,9 \% & 0,01 \% & 12,42 ms & 14,8 s \\
+ & aléatoire & 579,55 & 22,0 \% & 0,00 \% & 13,84 ms & 20,7 s \\
+5 ms & sans reprise & 394,06 & 30,6 \% & 30,63 \% & 14,00 ms & 21,0 s \\
+ & immédiate & 336,90 & 41,5 \% & 0,35 \% & 23,70 ms & 29,4 s \\
+ & aléatoire & 337,76 & 34,1 \% & 0,06 \% & 23,52 ms & 30,3 s \\
+20 ms & sans reprise & 170,83 & 37,9 \% & 37,91 \% & 28,95 ms & 28,9 s \\
+ & immédiate & 153,63 & 44,0 \% & 0,28 \% & 51,58 ms & 32,5 s \\
+ & aléatoire & 144,54 & 44,1 \% & 0,55 \% & 55,20 ms & 36,5 s \\
+\bottomrule
+\end{tabular}
+\end{table} Les échecs finaux restent sous 1 \%, mais la latence passe de 12,42 à 51,58 ms et le débit de 640,49 à 153,63 tx/s. Cette baisse combine le temps de calcul lui-même et les conflits. Les IC des deux stratégies de reprise se recouvrent aux trois durées.
+
+% =====================================================================================
+\section{Discussion}\label{sec:discussion}
+
+\textbf{Réponses aux questions.} \emph{Q1} : la majorité des abandons de SSI sont inutiles dans nos charges, de 65 à 75 \% à 50 services et jusqu'à 89--93 \% dans une charge sans conflit. \emph{Q2} : le plan d'exécution fixe la granularité des verrous de prédicat (relation pour un Seq Scan, pages pour un parcours d'index), et la promotion ligne → page → relation transforme des accès disjoints en conflits. Lorsque les verrous restent au niveau de la ligne ou de pages propres à chaque service, les faux positifs disparaissent presque. DEFERRABLE supprime les verrous des lectures seules. \emph{Q3} : rejouer la transaction entière est indispensable ; une courte attente aléatoire aide nettement en forte contention et ne coûte rien de significatif en contention modérée.
+
+\textbf{Où passe le temps ?} Le temps perdu rend visible le coût des faux positifs. À 50 services et sans calcul, les tentatives annulées et les attentes représentent environ 15 s sur les 80 secondes-clients d'un essai, soit près d'un cinquième du temps des clients. En contention maximale, ce temps atteint 67 à 68 s sur 80, soit 84 \% du temps des clients, quelle que soit la stratégie. Avec 65 à 75 \% de faux positifs à 50 services, l'essentiel du temps perdu dans cette charge l'est pour rien. Cela explique aussi le plafond de débit de SSI en partie B : chaque client ajouté produit surtout des tentatives annulées. Nos taux d'échec, très supérieurs aux taux inférieurs à 1 \% de Ports et Grittner~\cite{ports12}, ne contredisent pas leurs résultats : leurs bancs d'essai étaient peu contendus, alors que nos charges concentrent toutes les écritures sur 1~000 lignes.
+
+\textbf{Recommandations.} (1) Toujours rejouer la transaction entière après un 40001, avec un plafond d'essais. (2) Ajouter une attente aléatoire courte avant la reprise. (3) Indexer les colonnes des conditions et vérifier le plan, car un Seq Scan verrouille toute la relation. (4) Si les accès d'un groupe de lignes sont indépendants, ranger ces lignes ensemble ou relever \code{max\_pred\_locks\_per\_page} \emph{et} \code{max\_pred\_locks\_per\_relation}, en surveillant la mémoire partagée. (5) Garder les transactions courtes et faire les calculs hors de la transaction. (6) Déclarer les lectures longues READ ONLY DEFERRABLE. (7) Ne pas voir dans FOR UPDATE un équivalent gratuit : il est plus rapide, mais ne protège que ce que le programmeur verrouille.
+
+\textbf{Menaces à la validité.} \emph{Interne} : les essais durent 10 s et sont répétés 3 à 5 fois ; les IC sont larges. Le rejeu repose sur des instants mesurés côté client, d'où notre fourchette en $\tau$. Les parties n'utilisent ni la même table, ni le même outil, ni la même définition de la latence : nous ne comparons pas leurs chiffres entre eux. \emph{Construction} : en partie B, les deux scripts diffèrent par leur lecture et ne vérifient pas l'invariant. \emph{Externe} : les charges sont synthétiques et mesurées sur une seule machine par expérience ; l'expérience F a été faite sur un second poste, plus rapide et à 2 cœurs.
+
+% =====================================================================================
+\section{Reproductibilité}\label{sec:repro}
+
+Le dépôt \url{https://github.com/BDA-Project-ENSAM/projet3-ssi} contient l'environnement (\code{docker-compose.yml}, PostgreSQL 16.15), les scripts SQL et Python de chaque partie, toutes les données brutes (journaux pgbench, une ligne par tentative pour la partie E), les scripts d'analyse statistique et de rejeu, et un script \code{reproduire.sh} qui relance la démonstration, l'analyse et l'expérience F. Les chiffres de cet article sont produits par \code{analyse/analyse\_commune.py} et \code{article/figures.py} à partir de ces données.
+
+% =====================================================================================
+\section{Conclusion et perspectives}
+
+SERIALIZABLE protège réellement l'invariant que REPEATABLE READ laisse violer, mais son coût sous charge vient surtout d'annulations inutiles : 65 à 75 \% des 40001 dans notre charge à 50 services. Ces faux positifs ne sont pas une fatalité de la SSI : ils naissent de la promotion des verrous de prédicat, et disparaissent presque quand les verrous restent fins. Avec un index, des transactions courtes, des lectures DEFERRABLE et une reprise avec attente aléatoire, SERIALIZABLE devient un choix réaliste.
+
+Plusieurs pistes prolongent ce travail : une charge standard (TPC-C via BenchBase) et un cas métier réel, comme les inscriptions aux examens ; un balayage systématique de \code{max\_pred\_locks\_per\_transaction}, \code{\_per\_relation} et \code{\_per\_page} avec mesure de la mémoire ; un horodatage côté serveur pour un rejeu exact ; des essais plus longs et plus nombreux ; et une politique de reprise adaptative, par exemple une attente exponentielle bornée.
+
+\section*{Remerciements}
+Nous remercions le Pr.~M.~H.~Alaoui Harouni, qui a proposé et encadré ce sujet, ainsi que l'environnement des travaux pratiques dont ce travail est parti.
+
+\small
+\begin{thebibliography}{9}\setlength{\itemsep}{1pt}
+\bibitem{adya00} A.~Adya, B.~Liskov, P.~O'Neil. Generalized Isolation Level Definitions. \emph{ICDE}, 2000.
+\bibitem{bernstein87} P.~A.~Bernstein, V.~Hadzilacos, N.~Goodman. \emph{Concurrency Control and Recovery in Database Systems}. Addison-Wesley, 1987.
+\bibitem{berenson95} H.~Berenson, P.~Bernstein, J.~Gray, J.~Melton, E.~O'Neil, P.~O'Neil. A Critique of ANSI SQL Isolation Levels. \emph{SIGMOD}, 1995.
+\bibitem{cahill08} M.~J.~Cahill, U.~Röhm, A.~D.~Fekete. Serializable Isolation for Snapshot Databases. \emph{SIGMOD}, p.~729--738, 2008.
+\bibitem{elle20} K.~Kingsbury, P.~Alvaro. Elle: Inferring Isolation Anomalies from Experimental Observations. \emph{PVLDB} 14(3), 2020.
+\bibitem{fekete05} A.~Fekete, D.~Liarokapis, E.~O'Neil, P.~O'Neil, D.~Shasha. Making Snapshot Isolation Serializable. \emph{ACM TODS} 30(2), p.~492--528, 2005.
+\bibitem{pgdoc} PostgreSQL Global Development Group. \emph{PostgreSQL 16 Documentation}, chapitre 13 « Concurrency Control » et documentation de pgbench.
+\bibitem{ports12} D.~R.~K.~Ports, K.~Grittner. Serializable Snapshot Isolation in PostgreSQL. \emph{PVLDB} 5(12), p.~1850--1861, 2012.
+\end{thebibliography}
+
+\end{document}

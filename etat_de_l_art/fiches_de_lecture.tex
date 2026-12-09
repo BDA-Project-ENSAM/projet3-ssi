@@ -1,0 +1,143 @@
+% Fiches de lecture des références de départ — Projet 3 SSI, ENSAM Meknès
+% Compilation : xelatex fiches_de_lecture.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{french}
+\setmainfont{TeX Gyre Termes}
+\setsansfont{TeX Gyre Heros}
+\usepackage[margin=1.9cm,top=1.7cm,bottom=1.7cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\definecolor{bleu}{HTML}{1C3D6B}
+\definecolor{orange}{HTML}{B8540F}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt,leftmargin=1.2em}
+\titleformat{\section}{\sffamily\large\bfseries\color{bleu}}{}{0pt}{}
+\titlespacing*{\section}{0pt}{0pt}{4pt}
+\titleformat{\subsection}{\sffamily\normalsize\bfseries\color{orange}}{}{0pt}{}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\sffamily\footnotesize ENSAM Meknès — Bases de données avancées — Projet 3}
+\fancyhead[R]{\sffamily\footnotesize Fiches de lecture}
+\fancyfoot[C]{\sffamily\footnotesize \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{3pt}
+\newcommand{\biblio}[1]{\par\noindent\colorbox{bleu!8}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small #1}}\par\smallskip}
+
+\begin{document}\sloppy
+
+% ---------------------------------------------------------------------------
+\section{Fiche 1 — Making Snapshot Isolation Serializable}
+\biblio{A.~Fekete, D.~Liarokapis, E.~O'Neil, P.~O'Neil, D.~Shasha. \emph{ACM Transactions on Database Systems}, 30(2), 2005, p.~492--528.}
+
+\subsection{Problème}
+L'isolation par instantané (SI) évite les verrous de lecture : chaque transaction lit un instantané figé et seule la règle « le premier qui valide gagne » interdit deux écritures concurrentes de la même donnée. SI n'est pourtant pas sérialisable : elle laisse passer le \emph{write skew}, où deux transactions lisent des données qui se recouvrent puis écrivent des données disjointes. Les SGBD de l'époque (Oracle, PostgreSQL avant 9.1) appelaient pourtant ce niveau « SERIALIZABLE ».
+
+\subsection{Contribution}
+\begin{itemize}
+\item Une caractérisation des exécutions non sérialisables sous SI. Dans le graphe de sérialisation multiversion, on distingue les arcs ww, wr et rw. Un arc rw (antidépendance) va de Ti à Tj quand Ti lit une version que Tj remplace.
+\item Le théorème central : tout cycle d'une exécution SI non sérialisable contient \textbf{deux arcs rw consécutifs}, chacun entre deux transactions \textbf{concurrentes}. La transaction du milieu, qui reçoit un arc rw et en émet un, est le \emph{pivot} de cette \emph{structure dangereuse}.
+\item Une analyse statique des programmes : le graphe de dépendances statique (SDG) relie les \emph{programmes} transactionnels. S'il ne contient aucune structure dangereuse, toute exécution SI de ces programmes est sérialisable. Les auteurs montrent ainsi que TPC-C est sérialisable sous SI.
+\item Deux corrections quand une structure dangereuse existe : la \emph{matérialisation} du conflit (une écriture sur une ligne commune) et la \emph{promotion} (transformer la lecture en écriture, par exemple avec SELECT FOR UPDATE).
+\end{itemize}
+
+\subsection{Limites}
+L'approche est statique : elle suppose de connaître et d'analyser tous les programmes. Elle ne s'applique pas à une application dont les requêtes changent souvent. Elle ne dit rien du coût en débit des corrections.
+
+\subsection{Ce que nous en retenons}
+\begin{itemize}
+\item Notre scénario des gardes est exactement le cycle de deux arcs rw décrit ici (partie A, figure du cycle).
+\item La stratégie « REPEATABLE READ + FOR UPDATE » de la partie B est la \emph{promotion} proposée par l'article. Elle ne protège que les lectures promues, ce que nous rappelons dans les limites de la partie B.
+\item La notion de pivot explique le message réel de PostgreSQL : « Canceled on identification as a pivot ».
+\end{itemize}
+
+\newpage
+% ---------------------------------------------------------------------------
+\section{Fiche 2 — Serializable Isolation for Snapshot Databases}
+\biblio{M.~J.~Cahill, U.~Röhm, A.~D.~Fekete. \emph{Proceedings of ACM SIGMOD 2008}, p.~729--738. Version étendue : ACM TODS 34(4), 2009.}
+
+\subsection{Problème}
+La méthode de Fekete et al. (2005) exige une analyse statique des programmes. Les auteurs veulent une sérialisabilité garantie \emph{à l'exécution}, sans analyse préalable, qui garde l'avantage de SI : les lecteurs ne bloquent pas les écrivains.
+
+\subsection{Contribution : l'algorithme SSI}
+\begin{itemize}
+\item Les transactions s'exécutent sous SI. Le SGBD détecte à l'exécution les arcs rw entre transactions concurrentes.
+\item Chaque lecture pose un verrou \textbf{SIREAD}. Il ne bloque personne : il sert seulement à savoir qu'un écrivain ultérieur crée un arc rw. Ces verrous sont gardés après la validation, tant que des transactions concurrentes restent actives.
+\item Chaque transaction porte deux indicateurs, « arc rw entrant » et « arc rw sortant ». Quand les deux sont vrais, la transaction est un pivot potentiel et l'une des transactions est annulée.
+\item Le test est \textbf{conservateur}. Il ne vérifie pas que les deux arcs ferment un cycle, ni l'ordre des validations. Il annule donc des transactions dont l'exécution aurait été sérialisable : ce sont les \emph{faux positifs}.
+\end{itemize}
+
+\subsection{Mise en œuvre et résultats}
+Le prototype modifie Oracle Berkeley DB, dont les verrous portent sur des pages, puis InnoDB. Sur des charges de type bancaire et des micro-bancs d'essai, SSI garde un débit proche de SI et dépasse nettement le verrouillage à deux phases strict quand les lectures dominent. La granularité des verrous (page plutôt que ligne) augmente le nombre d'annulations inutiles.
+
+\subsection{Limites}
+Les faux positifs sont inhérents à la méthode. Le coût mémoire des verrous SIREAD conservés après validation n'est pas borné dans le prototype. L'évaluation porte sur des prototypes de recherche, pas sur un SGBD de production.
+
+\subsection{Ce que nous en retenons}
+\begin{itemize}
+\item C'est la question centrale de notre sujet : quelle part des 40001 est un faux positif ? Nos parties C et E (rejeu) la mesurent directement.
+\item Le lien entre granularité et faux positifs, observé ici avec les pages de Berkeley DB, est l'hypothèse que la partie D examine dans PostgreSQL.
+\end{itemize}
+
+\newpage
+% ---------------------------------------------------------------------------
+\section{Fiche 3 — Serializable Snapshot Isolation in PostgreSQL}
+\biblio{D.~R.~K.~Ports, K.~Grittner. \emph{Proceedings of the VLDB Endowment}, 5(12), 2012, p.~1850--1861 (session industrielle).}
+
+\subsection{Problème}
+Mettre SSI dans un SGBD de production, PostgreSQL 9.1, qui n'avait jusque-là aucun verrou de lecture. Il faut borner la mémoire, gérer les index et les opérations DDL, et réduire les annulations inutiles.
+
+\subsection{Contributions}
+\begin{itemize}
+\item \textbf{Verrous de prédicat SIREAD} à trois granularités : ligne, page et relation. Les parcours d'index B-arbre verrouillent des pages d'index pour détecter les fantômes. Un parcours séquentiel verrouille toute la relation. Pour économiser la mémoire, plusieurs verrous fins sont \textbf{promus} en un verrou plus large.
+\item \textbf{Ordre des validations} : une structure T1 → T2 → T3 ne provoque d'annulation que si T3 valide en premier. Cette règle réduit les faux positifs.
+\item \textbf{Transactions en lecture seule} : un instantané est \emph{sûr} si aucune transaction concurrente en écriture ne peut créer de structure dangereuse. Une transaction READ ONLY DEFERRABLE attend un instantané sûr, puis s'exécute sans verrou SIREAD et sans risque d'annulation. Dans leur essai le plus chargé, l'attente médiane est d'environ 2 s.
+\item \textbf{Reprise sûre} : PostgreSQL choisit la victime pour qu'une reprise immédiate ne retombe pas dans la même structure, de préférence le pivot non validé.
+\item \textbf{Mémoire bornée} : nettoyage agressif et résumé des transactions validées. Le résumé peut, lui aussi, créer des faux positifs.
+\end{itemize}
+
+\subsection{Résultats}
+Sur trois bancs d'essai (SIBENCH, DBT-2++ dérivé de TPC-C, RUBiS), SSI reste proche de SI, avec un surcoût annoncé de moins de 7 \%. Il dépasse nettement le verrouillage à deux phases sur les charges à dominante de lecture. Les taux d'échec de sérialisation y restent faibles, sous 1 \%. Une variante qui teste les cycles complets supprimerait tous les faux positifs, mais les auteurs l'écartent pour son coût en mémoire.
+
+\subsection{Limites}
+Les charges évaluées ont peu de contention. L'article ne mesure pas le taux de faux positifs sous forte contention ni l'effet du plan d'exécution sur les annulations.
+
+\subsection{Ce que nous en retenons}
+\begin{itemize}
+\item La promotion ligne → page → relation et le verrou de relation des parcours séquentiels expliquent nos relevés de la partie D (1 verrou de relation sans index, 2 verrous de page avec index).
+\item DEFERRABLE est le levier que nous observons en partie D (3 verrous SIREAD sans, 0 avec).
+\item Notre étude complète l'article là où il est muet : sous forte contention, les échecs dépassent largement 1 \%, et une grande part des annulations est inutile.
+\end{itemize}
+
+\newpage
+% ---------------------------------------------------------------------------
+\section{Fiche 4 — Documentation PostgreSQL 16, chapitre 13}
+\biblio{PostgreSQL Global Development Group. \emph{PostgreSQL 16 Documentation}, chapitre 13 « Concurrency Control », sections 13.2 (Transaction Isolation), 13.3 (Explicit Locking), 13.4 et 13.5 (Serialization Failure Handling). \url{https://www.postgresql.org/docs/16/mvcc.html}}
+
+\subsection{Ce que dit la documentation}
+\begin{itemize}
+\item \textbf{REPEATABLE READ} est une isolation par instantané : la transaction voit la base telle qu'au début de sa première requête. Une écriture concurrente sur la même ligne provoque une erreur 40001.
+\item \textbf{SERIALIZABLE} fonctionne comme REPEATABLE READ, avec une surveillance des conditions qui rendraient le résultat incompatible avec tout ordre série. Une telle condition lève l'erreur 40001 (« could not serialize access due to read/write dependencies among transactions »).
+\item Les \textbf{verrous de prédicat} apparaissent dans \texttt{pg\_locks} avec le mode \texttt{SIReadLock}. Ils ne bloquent rien et ne peuvent pas causer d'interblocage. Ils suivent le plan d'exécution. Plusieurs verrous fins peuvent être fusionnés en verrous plus larges pour borner la mémoire. Un parcours séquentiel prend toujours un verrou de relation.
+\item \textbf{READ ONLY DEFERRABLE} peut bloquer au démarrage jusqu'à obtenir un instantané sûr. C'est le seul cas où SERIALIZABLE bloque alors que REPEATABLE READ ne bloquerait pas.
+\end{itemize}
+
+\subsection{Recommandations officielles}
+\begin{itemize}
+\item Déclarer READ ONLY les transactions qui le sont ; limiter les connexions actives (pool) ; garder les transactions courtes ; éviter les sessions « idle in transaction ».
+\item Supprimer les verrous explicites (SELECT FOR UPDATE) devenus inutiles sous SERIALIZABLE.
+\item Si les verrous de page sont fusionnés en verrous de relation, les échecs augmentent : relever \texttt{max\_pred\_locks\_per\_transaction}, \texttt{max\_pred\_locks\_per\_relation} ou \texttt{max\_pred\_locks\_per\_page}.
+\item Favoriser les parcours d'index, en pesant le gain en annulations contre le temps de requête.
+\item Prévoir un traitement générique des erreurs 40001 : rejouer \emph{toute} la transaction, y compris la logique qui décide quoi lire et écrire, et ne jamais utiliser de résultat lu par une transaction annulée.
+\end{itemize}
+
+\subsection{Ce que nous en retenons}
+\begin{itemize}
+\item Nos recommandations finales sont confrontées une à une à cette liste : rejouer (partie E), indexer et vérifier le plan (parties C et D), DEFERRABLE (partie D), transactions courtes (partie E).
+\item Les paramètres \texttt{max\_pred\_locks\_*} ne sont pas encore étudiés dans nos mesures. C'est la première piste de la suite du travail, demandée par le plan d'expériences du sujet.
+\end{itemize}
+
+\end{document}

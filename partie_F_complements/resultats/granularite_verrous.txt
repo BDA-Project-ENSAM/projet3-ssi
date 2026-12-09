@@ -1,0 +1,4 @@
+P0 | pages de la table : 6 | verrous SIRead : 1 page (index), 6 page (table)
+P1 | pages de la table : 6 | verrous SIRead : 1 page (index), 1 relation (table)
+P2 | pages de la table : 56 | verrous SIRead : 1 page (index), 6 page (table)
+P3 | pages de la table : 6 | verrous SIRead : 1 page (index), 100 tuple (table)

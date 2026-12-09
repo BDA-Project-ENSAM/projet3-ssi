@@ -1,0 +1,26 @@
+# Environnement reproductible du projet 3 (SSI dans PostgreSQL).
+# Même conteneur que l'atelier 3 : PostgreSQL 16.15, base « concurrence », rôle « etudiant ».
+#   docker compose up -d            # démarre (port hôte : PGPORT, 5434 par défaut)
+#   docker compose down             # arrête ; ajouter -v pour effacer les données
+services:
+  postgres:
+    image: postgres:16.15
+    container_name: tp_conc_pg
+    environment:
+      POSTGRES_USER: etudiant
+      POSTGRES_PASSWORD: ${PGPASSWORD:-etudiant}
+      POSTGRES_DB: concurrence
+    ports:
+      - "${PGPORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./environnement/sql:/tmp/sql:ro
+    # Réglages laissés aux valeurs par défaut de PostgreSQL 16 (max_pred_locks_per_transaction = 64,
+    # max_pred_locks_per_page = 2) : ce sont ceux de toutes nos mesures.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etudiant -d concurrence"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  pgdata:

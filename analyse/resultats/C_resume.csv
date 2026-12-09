@@ -1,0 +1,8 @@
+serie,configuration,n,abandons_moy,abandons_ic95,tps_moy,tps_ic95
+"2 (3 essais, table conservée)","sans index, 1 service",3,92.54,0.03,381.5,3.2
+"2 (3 essais, table conservée)","sans index, 10 services",3,92.35,0.75,334.5,118.9
+"2 (3 essais, table conservée)","avec index, 10 services",3,87.05,4.76,513.3,413.5
+"2 (3 essais, table conservée)","avec index, 1 service par client",3,89.28,0.29,740.4,53.3
+"2 (3 essais, table conservée)","sans index, 1 service par client",3,93.19,0.09,457.6,11.8
+"3 (5 essais, table recréée)","sans index, 1 service",5,93.57,0.32,515.4,30.6
+"3 (5 essais, table recréée)","sans index, 10 services",5,93.37,0.05,488.5,6.9
