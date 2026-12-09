@@ -1,0 +1,9 @@
+isolation,index,clients,essais,examens_depassement,places_en_trop,abandon_pct,abandon_ecart,tps,tps_ecart
+RR,avec_index,8,5,7.4,9.0,0.0,0.0,8369.73,1140.46
+RR,avec_index,32,5,16.6,37.6,0.0,0.0,11102.23,3570.6
+RR,sans_index,8,5,6.0,7.6,0.0,0.0,7638.59,506.83
+RR,sans_index,32,5,18.2,46.6,0.0,0.0,9733.21,2620.04
+SERIALIZABLE,avec_index,8,5,0.0,0.0,6.33,1.99,3728.58,1074.94
+SERIALIZABLE,avec_index,32,5,0.0,0.0,13.43,1.1,3560.97,364.95
+SERIALIZABLE,sans_index,8,5,0.0,0.0,45.71,42.55,2215.32,2166.78
+SERIALIZABLE,sans_index,32,5,0.0,0.0,51.81,24.58,1005.19,756.93
