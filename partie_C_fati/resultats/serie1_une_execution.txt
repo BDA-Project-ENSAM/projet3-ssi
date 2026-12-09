@@ -1,0 +1,7 @@
+# Serie 1 : 1 execution par configuration (8 clients, 2 threads, 10 s, --max-tries=1)
+sans index, 1 service           processed: 3215   failed: 27577 (89.559%)  tps = 321.678306
+sans index, 10 services         processed: 3186   failed: 27408 (89.586%)  tps = 319.083923
+avec index, 10 services         processed: 9745   failed: 47877 (83.088%)  tps = 975.176773
+avec index, 1 service/client    processed: 10538  failed: 39124 (78.781%)  tps = 1054.632105
+sans index, 1 service/client    processed: 3783   failed: 47443 (92.615%)  tps = 378.565185
+# serialization failures = failed transactions, deadlock failures = 0
