@@ -1,7 +1,18 @@
 #!/usr/bin/env python3
-"""Statistiques communes des parties B, C et E (IC à 95 % Student, tests de Welch) et
-rejeu des journaux de la partie E.
-Usage : python analyse/analyse_commune.py
+"""Analyse statistique commune des abandons (parties B, C, E) et rejeu des historiques.
+
+Une seule méthode pour tout le projet :
+  * moyenne, écart-type et intervalle de confiance à 95 % (loi de Student, n répétitions) ;
+  * comparaison de deux configurations par un test t de Welch (variances inégales)
+    et une taille d'effet (différence des moyennes, avec son IC à 95 %) ;
+  * rejeu des historiques de la partie E : chaque tentative annulée (40001) est
+    confrontée aux tentatives concurrentes, pour savoir si un conflit logique
+    existait (même service, intervalles qui se chevauchent) ou non (faux positif).
+
+Usage (depuis la racine du dépôt) :
+    python analyse/analyse_commune.py
+Sorties : analyse/resultats/*.csv, analyse/figures/*.png, analyse/RESULTATS.md
+Dépendances : pandas, scipy, matplotlib (pip install -r analyse/requirements.txt)
 """
 from __future__ import annotations
 
@@ -186,10 +197,12 @@ def partie_e():
     res = {}
     md("## Partie E : stratégies de reprise (8 clients, 10 s, 3 répétitions)")
     md()
-    md("Comparaison reprise immédiate − attente aléatoire, test t de Welch.")
+    md("Comparaisons deux à deux (écart = première − seconde), test t de Welch.")
     md()
-    md("| Charge | Calcul | Mesure | Immédiate | Aléatoire | Écart [IC95] | p |")
-    md("|---|---|---|---|---|---|---|")
+    md("| Charge | Calcul | Comparaison | Mesure | Première | Seconde | Écart [IC95] | p |")
+    md("|---|---|---|---|---|---|---|---|")
+    noms = {"immediate": "Immédiate", "aleatoire": "Aléatoire", "reordonnancement": "Ré-ordonnancement"}
+    paires = (("immediate", "aleatoire"), ("reordonnancement", "immediate"), ("reordonnancement", "aleatoire"))
     for dossier, charge in (("q3", "50 services"), ("q3_forte_contention", "1 service")):
         rec = defaultdict(list)
         for f in sorted(glob.glob(os.path.join(RACINE, f"partie_E_meryem/resultats/{dossier}/brut/*.csv"))):
@@ -207,29 +220,46 @@ def partie_e():
             rec[(strat, calc)].append(dict(tps=commits / 10.0, echec=100 * echecs / len(tx),
                                            annul=100 * sum(1 for r in rows if r["issue"] == "40001") / len(rows)))
         for calc in sorted({c for _, c in rec}, key=lambda c: int(c.replace("ms", ""))):
-            imm, ale = rec.get(("immediate", calc)), rec.get(("aleatoire", calc))
-            if not imm or not ale:
-                continue
-            for mesure, nom in (("tps", "TPS"), ("echec", "Échecs finaux %")):
-                d, h, t, ddl, p = welch([x[mesure] for x in imm], [x[mesure] for x in ale])
-                _, mi, _, hi = resume([x[mesure] for x in imm])
-                _, ma, _, ha = resume([x[mesure] for x in ale])
-                res[(charge, calc, mesure)] = dict(imm=mi, ale=ma, diff=d, ic=h, p=p)
-                md(f"| {charge} | {calc} | {nom} | {fmt(mi,2)} ± {fmt(hi,2)} | {fmt(ma,2)} ± {fmt(ha,2)} | {fmt(d,2)} [± {fmt(h,2)}] | {fmt_p(p)} |")
+            for sa, sb in paires:
+                a, b = rec.get((sa, calc)), rec.get((sb, calc))
+                if not a or not b:
+                    continue
+                for mesure, nom in (("tps", "TPS"), ("echec", "Échecs finaux %")):
+                    d, h, t, ddl, p = welch([x[mesure] for x in a], [x[mesure] for x in b])
+                    _, mi, _, hi = resume([x[mesure] for x in a])
+                    _, ma, _, ha = resume([x[mesure] for x in b])
+                    cle = (charge, calc, mesure) if (sa, sb) == ("immediate", "aleatoire") else (charge, calc, mesure, sa, sb)
+                    res[cle] = dict(premiere=sa, seconde=sb, moy_premiere=mi, moy_seconde=ma, diff=d, ic=h, p=p)
+                    if (sa, sb) == ("immediate", "aleatoire"):           # clés attendues par le reste du script
+                        res[cle].update(imm=mi, ale=ma)
+                    md(f"| {charge} | {calc} | {noms[sa]} − {noms[sb]} | {nom} | {fmt(mi,2)} ± {fmt(hi,2)} | "
+                       f"{fmt(ma,2)} ± {fmt(ha,2)} | {fmt(d,2)} [± {fmt(h,2)}] | {fmt_p(p)} |")
     md()
     md("Remarque : le TPS est recalculé ici sur 10 s à partir des journaux bruts ; il peut différer légèrement "
        "du récapitulatif de la partie E, qui divise par la durée mesurée.")
     md()
-    pd.DataFrame([dict(charge=k[0], calcul=k[1], mesure=k[2], **v) for k, v in res.items()]).to_csv(
+    pd.DataFrame([dict(charge=k[0], calcul=k[1], mesure=k[2], **{x: y for x, y in v.items() if x not in ("imm", "ale")})
+                  for k, v in res.items()]).to_csv(
         os.path.join(SORTIE, "E_tests.csv"), index=False)
     return res
 
 
 # --------------------------------------------------------------------------- rejeu des historiques
 def classer(tau_ms=0.0):
-    """Classe chaque 40001 selon les tentatives concurrentes du même service (validée, annulée ou aucune).
-    Les instants sont pris côté client : tau_ms est le chevauchement minimal pour compter deux tentatives
-    comme concurrentes.
+    """Classe chaque tentative annulée (40001) d'après les tentatives concurrentes du même service.
+
+    Chaque transaction lit le prédicat « service = s AND de_garde » puis modifie un médecin du service s.
+    Deux transactions réellement concurrentes sur le même service ont des dépendances rw dans les deux
+    sens : un cycle, que l'une des deux doit rompre. Deux transactions de services différents n'ont aucune
+    dépendance logique : aucun ordre série n'est menacé.
+      - « conflit réel »   : chevauchement avec une tentative VALIDÉE du même service ;
+      - « conflit avorté » : chevauchement seulement avec des tentatives annulées du même service ;
+      - « faux positif »   : aucune tentative concurrente du même service.
+    Les instants sont pris côté client (avant BEGIN, après COMMIT/ROLLBACK) : ils élargissent la fenêtre
+    réelle de chaque transaction. Deux tentatives ne sont comptées concurrentes que si leur chevauchement
+    dépasse tau_ms. Avec tau_ms = 0, la part de faux positifs est un minorant.
+    Contrôle : les paires de transactions VALIDÉES « concurrentes » d'un même service mesurent l'élargissement
+    dû aux horodatages client (0 attendu avec des instants exacts).
     """
     lignes, chevauchements = [], []
     for dossier, charge in (("q3", "50 services"), ("q3_forte_contention", "1 service")):
@@ -285,7 +315,7 @@ def rejeu():
     md("| Charge | Calcul | Stratégie | Abandons (3 essais) | Conflit réel | Conflit avorté | Faux positifs | % faux positifs (moy. ± IC95) |")
     md("|---|---|---|---|---|---|---|---|")
     syn = []
-    ordre = {"0ms": 0, "5ms": 1, "20ms": 2, "aucune": 0, "immediate": 1, "aleatoire": 2, "50 services": 0, "1 service": 1}
+    ordre = {"0ms": 0, "5ms": 1, "20ms": 2, "aucune": 0, "immediate": 1, "aleatoire": 2, "reordonnancement": 3, "exponentielle": 4, "50 services": 0, "1 service": 1}
     groupes = sorted(df.groupby(["charge", "calcul", "strategie"]), key=lambda kv: tuple(ordre[x] for x in kv[0]))
     for (charge, calc, strat), g in groupes:
         n, m, s, h = resume(g.pct_faux_positif)
@@ -298,7 +328,7 @@ def rejeu():
     pct_glob = 100 * tot50.faux_positif.sum() / tot50.abandons.sum()
     tot1 = df[df.charge == "1 service"]
     pct1 = 100 * tot1.faux_positif.sum() / tot1.abandons.sum() if tot1.abandons.sum() else float("nan")
-    md(f"Sur les 27 essais à 50 services, **au moins {fmt(pct_glob,1)} %** des {tot50.abandons.sum()} abandons 40001 "
+    md(f"Sur les {len(tot50)} essais à 50 services, **au moins {fmt(pct_glob,1)} %** des {tot50.abandons.sum()} abandons 40001 "
        f"n'avaient aucune tentative concurrente du même service : ce sont des faux positifs. "
        f"En contention maximale (1 service), la part est de {fmt(pct1,1)} %, comme attendu.")
     md()
@@ -327,16 +357,18 @@ def rejeu():
     # figure : part des faux positifs par condition (50 services)
     sub = [x for x in syn if x["charge"] == "50 services"]
     fig, ax = plt.subplots(figsize=(7, 3.4))
-    noms = {"aucune": "Sans reprise", "immediate": "Immédiate", "aleatoire": "Aléatoire"}
-    coul = {"aucune": "#9AA5B8", "immediate": "#1C3D6B", "aleatoire": "#F29340"}
+    noms = {"aucune": "Sans reprise", "immediate": "Immédiate", "aleatoire": "Aléatoire", "reordonnancement": "Ré-ordonnancement"}
+    coul = {"aucune": "#9AA5B8", "immediate": "#1C3D6B", "aleatoire": "#F29340", "reordonnancement": "#2A9D8F"}
     calcs = ["0ms", "5ms", "20ms"]
-    for k, st in enumerate(("aucune", "immediate", "aleatoire")):
-        xs = [i + (k - 1) * 0.26 for i in range(3)]
+    strats = [st for st in ("aucune", "immediate", "aleatoire", "reordonnancement") if any(x["strategie"] == st for x in sub)]
+    larg = 0.8 / len(strats)
+    for k, st in enumerate(strats):
+        xs = [i + (k - (len(strats) - 1) / 2) * larg for i in range(3)]
         vals = [next(x for x in sub if x["calcul"] == c and x["strategie"] == st) for c in calcs]
-        ax.bar(xs, [v["pct"] for v in vals], width=0.24, yerr=[v["ic"] for v in vals], capsize=3, color=coul[st], label=noms[st])
+        ax.bar(xs, [v["pct"] for v in vals], width=larg * 0.92, yerr=[v["ic"] for v in vals], capsize=3, color=coul[st], label=noms[st])
     ax.set_xticks(range(3)); ax.set_xticklabels(["0 ms", "5 ms", "20 ms"]); ax.set_xlabel("Temps de calcul dans la transaction")
     ax.set_ylabel("Abandons sans conflit logique (%)"); ax.set_ylim(0, 100); ax.grid(axis="y", alpha=.3)
-    ax.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.18))
+    ax.legend(frameon=False, ncol=len(strats), loc="upper center", bbox_to_anchor=(0.5, 1.18))
     fig.tight_layout(); fig.savefig(os.path.join(FIG, "E_faux_positifs_rejeu.png"), dpi=200); plt.close(fig)
     return dict(pct_50=pct_glob, n_50=int(tot50.abandons.sum()), pct_1=pct1, n_1=int(tot1.abandons.sum()),
                 sens=sens, synthese=syn, chev=(q(.5), q(.9), q(.99)))

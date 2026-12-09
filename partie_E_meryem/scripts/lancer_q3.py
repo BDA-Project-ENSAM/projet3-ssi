@@ -7,7 +7,8 @@ Ce script réutilise le client de l'équipe (client_ssi.py) et ne le modifie pas
 Protocole (valeurs par défaut) :
   - table recherche.gardes2 (1 000 médecins, 50 services), AVEC index sur service
   - 8 clients, 10 s par exécution, 10 essais maximum par transaction
-  - stratégies : aucune, immediate, aleatoire   (+ exponentielle avec --exponentielle)
+  - stratégies : aucune, immediate, aleatoire   (+ exponentielle avec --exponentielle ;
+    + reordonnancement avec --strategies aucune,immediate,aleatoire,reordonnancement)
   - temps de calcul entre lecture et écriture : 0, 5, 20 ms
   - 3 répétitions, ordre des exécutions mélangé (graine fixe, notée dans le journal)
   - avant CHAQUE exécution : tous les médecins remis de garde + VACUUM ANALYZE (même état de départ)
@@ -33,7 +34,11 @@ import pandas as pd
 import psycopg
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-CLIENT = os.path.join(ICI, "client_ssi.py")
+# client_ssi.py de l'équipe : à côté de ce script, sinon dans scripts/ à la racine du dépôt
+# (dépôt : partie_E_meryem/scripts/lancer_q3.py  ->  ../../scripts/client_ssi.py)
+_CANDIDATS = [os.path.join(ICI, "client_ssi.py"),
+              os.path.join(ICI, "..", "..", "scripts", "client_ssi.py")]
+CLIENT = next((c for c in _CANDIDATS if os.path.exists(c)), _CANDIDATS[0])
 
 
 def conninfo():
@@ -72,9 +77,14 @@ def resumer(chemin, experience, configuration, rep, clients):
     """Transforme le CSV « une ligne par tentative » en une ligne du format commun + une ligne de détails."""
     df = pd.read_csv(chemin)
     duree = df["fin"].max() - df["debut"].min()
-    df = df.sort_values(["client", "tx", "essai"])
-    # attente entre la fin d'une tentative annulée et le début de la suivante (même transaction)
-    df["attente_s"] = df.groupby(["client", "tx"])["debut"].shift(-1) - df["fin"]
+    # Attente = temps où le client ne fait RIEN entre une tentative annulée (qui sera rejouée)
+    # et sa tentative suivante, quelle qu'elle soit. Pour immédiate et aléatoire, la tentative suivante
+    # est la reprise ; pour le ré-ordonnancement, c'est une autre transaction : le temps passé à
+    # l'exécuter est du travail utile, pas une attente.
+    df = df.sort_values(["client", "debut"])
+    rejouee = df.groupby(["client", "tx"])["essai"].transform("max") > df["essai"]
+    ecart = df.groupby("client")["debut"].shift(-1) - df["fin"]
+    df["attente_s"] = ecart.where((df["issue"] != "commit") & rejouee, 0.0)
     tx = df.groupby(["client", "tx"]).agg(debut=("debut", "min"), fin=("fin", "max"),
                                           essais=("essai", "max"),
                                           ok=("issue", lambda s: (s == "commit").any()))
@@ -136,6 +146,9 @@ def main():
     brut = os.path.join(dossier, "brut")
     os.makedirs(brut, exist_ok=True)
 
+    if not os.path.exists(CLIENT):
+        raise SystemExit("client_ssi.py introuvable : le mettre à côté de ce script "
+                         "ou dans scripts/ à la racine du dépôt.")
     try:
         n, plan, version = preparer_base(index=not a.sans_index)
     except psycopg.Error as e:
@@ -170,7 +183,7 @@ def main():
                "--strategie", s, "--max-essais", str(a.max_essais), "--nb-services", str(n[1]),
                "--pause-ms", str(c), "--out", sortie]
         log(f"[{i}/{len(executions)}] {config} rép. {r} ...")
-        res = subprocess.run(cmd, cwd=ICI, capture_output=True, text=True)
+        res = subprocess.run(cmd, cwd=os.path.dirname(CLIENT), capture_output=True, text=True)
         if res.returncode != 0:
             log(res.stdout + res.stderr)
             raise SystemExit("Le client a échoué : mesure arrêtée (relancer avec --reprendre).")
