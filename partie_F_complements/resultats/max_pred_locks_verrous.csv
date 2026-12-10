@@ -1,0 +1,13 @@
+valeur,type_verrou,nombre
+64,page,75
+64,relation,0
+64,tuple,9
+32,page,88
+32,relation,0
+32,tuple,5
+256,page,95
+256,relation,0
+256,tuple,1
+1024,page,89
+1024,relation,0
+1024,tuple,0

@@ -23,3 +23,44 @@ docker cp partie_F_complements/scripts/garde_priv.sql tp_conc_pg:/tmp/garde_priv
 ```
 
 Le script recrée `recherche.medecins` et remet les paramètres par défaut à la fin.
+
+## Validation sur un second environnement (Douae)
+
+Experiences reproduites sous Windows avec Docker et PostgreSQL 16.15.
+8 clients, 2 threads, 10 secondes, 5 repetitions et une seule tentative.
+
+| Config | Abandons moyens (%) +/- IC 95 % | TPS moyens +/- IC 95 % |
+|---|---:|---:|
+| P0 | 56.03 +/- 2.17 | 2821 +/- 387 |
+| P1 | 80.39 +/- 1.30 | 1440 +/- 155 |
+| P2 | 0.38 +/- 0.04 | 5258 +/- 954 |
+| P3 | 0.48 +/- 0.08 | 5046 +/- 422 |
+
+Les resultats confirment la forte reduction des abandons en P2 et P3.
+La promotion des verrous vers la relation en P1 augmente les abandons.
+
+## Influence de max_pred_locks_per_transaction
+
+Configuration P0, cinq essais par valeur.
+Intervalles de confiance a 95 % calcules avec la loi de Student.
+
+| Valeur | Abandons moyens (%) +/- IC 95 % | TPS moyens +/- IC 95 % | Tuple | Page | Relation |
+|---|---:|---:|---:|---:|---:|
+| 64 | 56.62 +/- 3.36 | 2788 +/- 318 | 9 | 75 | 0 |
+| 32 | 55.48 +/- 2.67 | 2782 +/- 151 | 5 | 88 | 0 |
+| 256 | 56.18 +/- 1.71 | 2750 +/- 244 | 1 | 95 | 0 |
+| 1024 | 56.33 +/- 3.99 | 2707 +/- 614 | 0 | 89 | 0 |
+
+La variation du parametre ne montre pas d'amelioration nette du taux d'abandon ni du debit.
+Les verrous de page restent dominants lors des observations ponctuelles.
+
+La valeur initiale 64 a ete restauree apres les experiences.
+
+Script de reproduction : scripts/max_pred_locks_transaction.sh
+
+
+Fichiers des mesures de Douae :
+- resultats/hypothese_pages_douae.csv
+- resultats/granularite_verrous_douae.txt
+- resultats/max_pred_locks_transaction.csv
+- resultats/max_pred_locks_verrous.csv
